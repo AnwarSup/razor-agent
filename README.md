@@ -17,14 +17,38 @@ Razor Agent routes each task through the cheapest reliable execution path, then 
 | Multi-tenant SaaS | ❌ | ❌ | **✅ Tenant isolation + API keys** |
 | Execution audit trail | ❌ | Partial | **✅ RazorProof + RazorReplay** |
 
+## Positioning
+
+Razor Agent targets teams running AI agents at scale who need **cost control** and **auditability** without sacrificing capability.
+
+| Use Case | Traditional Agents | Razor Agent |
+|---|---|---|
+| Cost at scale | Unpredictable, scales with tokens | Procedural-first, cost capped |
+| Context overhead | Full prompt every call | RazorCut compresses, RazorDelta reuses |
+| Skill management | Hardcoded prompts, version control | Auto-crystallized from success, self-healing |
+| Debugging | Black box | RazorReplay timeline, RazorProof export |
+| Multi-tenant | Custom implementation | Built-in tenant isolation + API keys |
+| Provider choice | Locked to one vendor | Plug any LLM/TTS/image provider |
+
+**Who should use Razor:**
+- Teams running 100+ agent runs/day and noticing costs spiraling
+- Enterprises needing audit trails for AI decisions
+- Projects that ran into skill/versioning hell with vanilla agents
+- Multi-tenant SaaS needing tenant-isolated agent execution
+
+**Who should look elsewhere:**
+- Simple one-off tasks (use raw API calls)
+- No cost sensitivity (vanilla agents work fine)
+- Single-tenant hobby projects without audit needs
+
 ## Core Features
 
 - **RazorCut** — Universal context compression. Cut prompt/context size before hitting API.
 - **RazorDelta** — Context reuse via diff. Reuse tokens from similar past runs.
 - **RazorSkillForge** — Auto-mint procedural skills from successful LLM workflows. Zero additional cost on replay.
 - **RazorHeal** — Autonomous self-repair. Degraded skills auto-trigger agentic repair (max 3 attempts).
-- **RazorBench** — Per-task provider benchmarking. Learn which model is best per dollar.
-- **RazorProof** — Auditable execution proof bundle. Verifiable, replayable, exportable.
+- **RazorBench** — Per-task provider benchmarking. Learn which model is best per dollar. See [`docs/features/razorbench.md`](docs/features/razorbench.md).
+- **RazorProof** — Auditable execution proof bundle. Verifiable, replayable, exportable. See [`docs/features/razorproof.md`](docs/features/razorproof.md).
 - **RazorGuard** — Policy gate before execution. Deny/block based on risk profile.
 - **RazorReplay** — Trace replay for debugging and regression testing.
 - **Multi-tenant SaaS** — Tenant-isolated execution, API keys, quota, webhooks.

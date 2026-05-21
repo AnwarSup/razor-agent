@@ -332,8 +332,9 @@ def runs_timeline(ctx, trace_id):
 
 @runs.command(name="proof")
 @click.argument("trace_id")
+@click.option("--export", "export_fmt", type=click.Choice(["json", "md"]), default=None, help="Export proof to file")
 @click.pass_context
-def runs_proof(ctx, trace_id):
+def runs_proof(ctx, trace_id, export_fmt):
     """Show RazorProof artifact for a trace."""
     engine = ctx.obj["engine"]
     trace = engine.episodic.get_trace(trace_id)
@@ -356,7 +357,68 @@ def runs_proof(ctx, trace_id):
             proof_bundle = step.metadata or {}
             break
 
-    # Header
+    # Build proof dict for export
+    proof_data = {
+        "trace_id": trace_id,
+        "task_id": trace.get("task_id", "-"),
+        "status": trace.get("result_status", "-"),
+        "provider": trace_meta.get("provider", "-"),
+        "model": trace.get("plan_model", "-"),
+        "cost_usd": trace.get("cost_usd", 0.0),
+        "tokens_in": trace.get("token_input", 0),
+        "tokens_out": trace.get("token_output", 0),
+        "latency_ms": trace.get("latency_ms", 0),
+        "verification": proof_bundle.get("evidence", {}).get("verification", {}),
+        "razorcut": proof_bundle.get("evidence", {}).get("razorcut", {}),
+        "razordelta": proof_bundle.get("evidence", {}).get("delta", {}),
+        "timeline_steps": [
+            {"component": s.component, "event": s.event, "status": s.status}
+            for s in timeline
+        ],
+    }
+
+    # Handle export
+    if export_fmt:
+        import datetime as dt
+        safe_ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"razorproof_{trace_id[:8]}_{safe_ts}.{export_fmt}"
+
+        if export_fmt == "json":
+            Path(filename).write_text(json.dumps(proof_data, indent=2), encoding="utf-8")
+        elif export_fmt == "md":
+            lines = [
+                f"# RazorProof — {trace_id}",
+                "",
+                f"**Status:** {proof_data['status']}",
+                f"**Provider:** {proof_data['provider']}",
+                f"**Model:** {proof_data['model']}",
+                f"**Cost:** ${proof_data['cost_usd']:.4f}",
+                f"**Tokens:** in={proof_data['tokens_in']}, out={proof_data['tokens_out']}",
+                f"**Latency:** {proof_data['latency_ms']}ms",
+                "",
+                "## Verification",
+                f"- Status: `{proof_data['verification'].get('status', '-')}`",
+                f"- Confidence: {proof_data['verification'].get('confidence', 0.0):.2f}",
+                "",
+                "## RazorCut Savings",
+                f"- Saved Tokens: `{proof_data['razorcut'].get('saved_tokens', 0)}`",
+                f"- Ratio: {proof_data['razorcut'].get('compression_ratio', 1.0):.2%}",
+                "",
+                "## RazorDelta",
+                f"- Similarity: {proof_data['razordelta'].get('similarity', 0.0):.2f}",
+                f"- Reused Traces: {len(proof_data['razordelta'].get('reused_trace_ids', []))}",
+                "",
+                "## Timeline",
+            ]
+            for idx, step in enumerate(proof_data["timeline_steps"], 1):
+                lines.append(f"{idx}. [{step['status']}] {step['component']} / {step['event']}")
+            lines.append("")
+            Path(filename).write_text("\n".join(lines), encoding="utf-8")
+
+        console.print(f"[green]Exported to[/green] {filename}")
+        return
+
+    # --- Interactive display (no export) ---
     lines = [
         f"[bold]Trace ID:[/bold] {trace_id}",
         f"[bold]Task ID:[/bold] {trace.get('task_id', '-')}",
@@ -368,7 +430,6 @@ def runs_proof(ctx, trace_id):
         f"[bold]Latency:[/bold] {trace.get('latency_ms', 0)}ms",
     ]
 
-    # Verification section
     if proof_bundle:
         verify = proof_bundle.get("evidence", {}).get("verification", {})
         lines.append("")
@@ -379,7 +440,6 @@ def runs_proof(ctx, trace_id):
         if verify.get("failures"):
             lines.append(f"  [red]Failures: {verify['failures']}[/red]")
 
-    # Savings section (RazorCut + RazorDelta)
     evidence = proof_bundle.get("evidence", {})
     razorcut = evidence.get("razorcut", {})
     delta = evidence.get("delta", {})
@@ -401,13 +461,12 @@ def runs_proof(ctx, trace_id):
     console.print()
     console.print(Panel("\n".join(lines), title="RazorProof", border_style="blue"))
 
-    # Timeline mini-table
     if timeline:
         mini_table = Table(title="Timeline Summary", show_header=True)
         mini_table.add_column("Step", width=4)
         mini_table.add_column("Component", width=12)
         mini_table.add_column("Status", width=8)
-        for idx, step in enumerate(timeline[:10], 1):  # Show first 10 steps
+        for idx, step in enumerate(timeline[:10], 1):
             mini_table.add_row(str(idx), step.component or "-", step.status or "-")
         console.print()
         console.print(mini_table)
