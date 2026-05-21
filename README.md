@@ -4,26 +4,30 @@
 
 Razor Agent routes each task through the cheapest reliable execution path, then crystallizes repeated successful workflows into reusable procedural assets. Over time, repetitive tasks migrate from expensive LLM reasoning into deterministic, near-zero-cost execution.
 
-## Why Razor Agent vs Hermes / OpenClaw
+## Why Razor Agent
 
 | Capability | Hermes | OpenClaw | **Razor Agent** |
 |---|---|---|---|
 | Procedural-first execution | ❌ | ❌ | **✅ Core design** |
 | Skill crystallization | ❌ | ❌ | **✅ Auto-promote workflows** |
-| Provider-agnostic | Partial | ❌ | **✅ Pluggable LLM/TTS/image/tool** |
+| Provider-agnostic routing | Partial | ❌ | **✅ Pluggable LLM/TTS/image/tool** |
 | Budget-aware routing | ❌ | ❌ | **✅ Cost ceiling enforcement** |
 | Policy-bounded autonomy | ❌ | ❌ | **✅ Governance guardrails** |
-| Execution state machine | ❌ | ❌ | **✅ Full lifecycle tracking** |
-| Invalidation model | ❌ | ❌ | **✅ Auto-disable stale skills** |
+| RazorHeal self-repair | ❌ | ❌ | **✅ Auto-fix degraded skills** |
+| Multi-tenant SaaS | ❌ | ❌ | **✅ Tenant isolation + API keys** |
+| Execution audit trail | ❌ | Partial | **✅ RazorProof + RazorReplay** |
 
-## Core Design
+## Core Features
 
-- **Procedural-first**: Reusable skills before expensive reasoning
-- **Budget-aware**: Every route respects token and cost budgets
-- **Policy-bounded**: All execution constrained by governance rules
-- **Traceable**: Full audit trail per task, replayable
-- **Provider-agnostic**: Pluggable LLM, TTS, image, embedding, and tool providers
-- **Self-optimizing**: Successful workflows auto-crystallize into runtime assets
+- **RazorCut** — Universal context compression. Cut prompt/context size before hitting API.
+- **RazorDelta** — Context reuse via diff. Reuse tokens from similar past runs.
+- **RazorSkillForge** — Auto-mint procedural skills from successful LLM workflows. Zero additional cost on replay.
+- **RazorHeal** — Autonomous self-repair. Degraded skills auto-trigger agentic repair (max 3 attempts).
+- **RazorBench** — Per-task provider benchmarking. Learn which model is best per dollar.
+- **RazorProof** — Auditable execution proof bundle. Verifiable, replayable, exportable.
+- **RazorGuard** — Policy gate before execution. Deny/block based on risk profile.
+- **RazorReplay** — Trace replay for debugging and regression testing.
+- **Multi-tenant SaaS** — Tenant-isolated execution, API keys, quota, webhooks.
 
 ## Quick Start
 
@@ -34,7 +38,7 @@ pip install -e .
 # Initialize config
 razor init
 
-# Run a task
+# Run a task (CLI — standalone VPS mode)
 razor run "deploy my app to staging"
 
 # Preview plan without executing
@@ -58,104 +62,158 @@ Ingress → Retrieval → Planning → Policy Gate → Execution → Verificatio
 
 ### Execution Modes
 
-1. **Procedural**: Direct skill execution, zero LLM tokens
-2. **Hybrid**: Lightweight reasoning + deterministic tool chain
-3. **Agentic**: Full planning/tool-use loop with premium model
+1. **Procedural** — Direct skill execution, zero LLM tokens. For repetitive, solved tasks.
+2. **Hybrid** — Lightweight reasoning + deterministic tool chain. For semi-complex, partially-known tasks.
+3. **Agentic** — Full planning/tool-use loop with premium model. For novel, complex tasks.
 
-### Provider Registry
+### Execution Pipeline
+
+```
+1. Intake         — TaskEnvelope wraps input, constraints, budget, metadata
+2. Retrieval       — RazorDelta finds similar past traces
+3. Delta           — Compute context diff, reuse tokens from cache
+4. Planning        — Decide mode + provider based on task profile
+5. Policy Gate     — RazorGuard evaluates risk, can block
+6. Routing         — SmartRouter selects cheapest reliable provider
+7. RazorCut        — Compress context before provider call
+8. Execution       — AgentRunner (LLM) or ProceduralExecutor (skill)
+9. Verification    — StrictValidator scores output quality
+10. Proof          — RazorProof bundles trace + evidence
+11. Benchmark      — RazorBench records provider performance
+12. Telemetry     — Structured metrics emitted
+13. Reflection     — SkillCrystallizer promotes candidate skills
+14. Episodic       — Trace saved to SQLite (tenant-isolated)
+15. RazorHeal      — Degraded skills trigger autonomous repair
+```
+
+### Cost Flow
+
+```
+User input
+    ↓
+RazorDelta (reuse past tokens — FREE)
+    ↓
+RazorCut (compress context — FREE)
+    ↓
+SmartRouter (select free provider first)
+    ↓
+Provider call (ONLY when needed)
+    ↓
+RazorBench (record cost per task)
+```
+
+## Provider Setup
 
 ```python
 from razor.providers.llm.mimo import MiMoProvider
 from razor.providers.llm.openai import OpenAIProvider
+from razor.runtime.engine import ExecutionEngine
 
+engine = ExecutionEngine()
+
+# Free provider (e.g., 9Router / FreeModel)
 engine.register_provider(MiMoProvider(api_key="...", is_free=True))
-engine.register_provider(OpenAIProvider(api_key="...", model="gpt-4o"))
+
+# Premium provider
+engine.register_provider(OpenAIProvider(api_key="..."))
+
+# Execute
+from razor.runtime.planner import TaskEnvelope
+result = engine.run(TaskEnvelope(user_input="deploy my app"))
+print(result.summary)
 ```
 
-### Skill Crystallization
+## RazorHeal (Self-Repair)
+
+When a procedural skill degrades (fails 3x), RazorHeal automatically triggers:
+
+1. Gathers error context from recent traces
+2. Spawns agentic repair task with full error + skill metadata
+3. Validates fixed skill (steps must differ, JSON must be valid)
+4. Overrides old skill with repaired version (max 3 attempts per skill)
 
 ```python
-from razor.memory.crystallizer import SkillCrystallizer
-from razor.memory.procedural import SkillRegistry
-
-crystallizer = SkillCrystallizer(SkillRegistry())
-result = crystallizer.evaluate(trace)
-# result: {"action": "created", "skill_id": "skill_00123"}
+# Trigger manually
+heal_result = engine.heal.check_and_repair("deploy-staging", tenant_id="my-tenant")
+print(heal_result)
+# {"action": "repaired", "skill_id": "deploy-staging", "reason": "...", "trace_id": "..."}
 ```
 
-## Configuration
+## SaaS / Multi-Tenant
 
-Default config at `~/.config/razor/config.yaml`:
+```python
+from razor.tenancy.models import TenantStore
+from razor.api.tenant_auth import require_tenant
 
-```yaml
-app_name: Razor Agent
-debug: false
-default_mode: hybrid
-budget:
-  token_ceiling: 100000
-  cost_ceiling_usd: 5.0
-  latency_ceiling_ms: 30000
-  prefer_procedural: true
-  max_retries: 3
-policy:
-  allow_network: true
-  allow_side_effects: true
-  require_approval_for: []
-  blocked_domains: []
-  max_spend_per_task_usd: 5.0
-memory:
-  db_path: ~/.config/razor/memory.db
-  max_episodes: 10000
-  skill_promotion_threshold: 3
-  skill_stability_threshold: 0.85
-providers:
-  - name: mimo-free
-    kind: llm
-    is_free: true
-    priority: 1
-  - name: openai
-    kind: llm
-    priority: 2
-  - name: anthropic
-    kind: llm
-    priority: 3
-telemetry: true
-log_level: INFO
+# Create tenant
+store = TenantStore()
+store.create_tenant({
+    "name": "Acme Corp",
+    "plan": "pro",
+    "quota_tokens": 1_000_000,
+})
+
+# Issue API key
+key = store.issue_api_key("acme-tenant-id", scopes=["read", "execute"])
+# → razor_xxxx...  (only shown once)
+
+# Execute with tenant auth
+# curl -X POST http://localhost:8787/gateway/run \
+#   -H "X-Razor-Key: razor_xxxx" \
+#   -H "Content-Type: application/json" \
+#   -d '{"user_input": "deploy app"}'
+```
+
+## API Server
+
+```bash
+# Start
+python -m razor.api.server
+
+# Endpoints
+GET  /health                          — health check
+GET  /control/runs                    — recent traces (operator)
+GET  /control/bench                   — provider benchmarks
+GET  /control/proof/{trace_id}        — proof bundle
+POST /guard/approve/{task_id}          — approve blocked task
+POST /guard/deny/{task_id}            — deny blocked task
+POST /tenant                          — create tenant (operator)
+POST /tenant/{id}/keys                — issue API key (operator)
+POST /billing/checkout/{tenant_id}   — Stripe checkout stub
+POST /gateway/run                     — execute task (tenant-auth)
 ```
 
 ## Project Structure
 
 ```
 razor/
-├── cli.py              # CLI entry point
-├── config.py           # Settings management
-├── runtime/
-│   ├── engine.py       # Core execution engine
-│   ├── planner.py      # Task planning & routing
-│   ├── executor.py     # Procedural + agentic execution
-│   ├── router.py       # Provider selection
-│   └── state.py        # Execution state machine
-├── providers/
-│   ├── base.py         # Abstract provider interface
-│   ├── registry.py     # Provider registry
-│   └── llm/
-│       ├── mimo.py     # MiMo provider
-│       ├── openai.py   # OpenAI provider
-│       └── ...         # Anthropic, Gemini, Local
-├── memory/
-│   ├── episodic.py     # Execution trace store
-│   ├── semantic.py     # Stable knowledge store
-│   ├── procedural.py   # Skill registry
-│   └── crystallizer.py # Auto-promote workflows
-├── policy/
-│   ├── engine.py       # Policy evaluation
-│   └── guardrails.py   # Safety checks
-├── observability/
-│   ├── tracer.py       # Trace store
-│   └── telemetry.py    # Metrics collection
-└── tools/
-    ├── registry.py     # Tool registry
-    └── dispatch.py     # Tool dispatcher
+  api/              — FastAPI control plane, routers, auth middleware
+  billing/          — Stripe billing stub
+  cost/             — RazorCut compression, RazorDelta diff engine
+  memory/           — episodic, semantic, procedural stores + RazorHeal
+  observability/    — RazorBench, RazorProof, RazorReplay, tracer, telemetry
+  policy/           — RazorGuard policy engine
+  providers/        — Base provider + LLM impl (Mimo, OpenAI, Anthropic)
+  runtime/          — ExecutionEngine, planner, router, executor, sandbox
+  storage/          — SQLite/Postgres abstraction layer
+  tenancy/          — Multi-tenant: TenantStore, API keys, quota
+  tools/            — Tool registry and dispatch
+  webhooks/         — Async webhook dispatcher (HMAC signed, 3x retry)
+
+tests/              — pytest suite (36 passing)
+```
+
+## Development
+
+```bash
+# Install dev deps
+pip install -e ".[dev]"
+
+# Run tests
+python -m pytest tests -q
+
+# Run with debug
+razor --debug run "your task here"
 ```
 
 ## License
