@@ -213,3 +213,23 @@ class TestInsightsAPI:
     def test_get_insights_bad_period(self):
         resp = client.get("/control/insights?period=bad")
         assert resp.status_code == 400
+
+    def test_get_insights_includes_recommendations(self):
+        resp = client.get("/control/insights")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "recommendations" in data
+        assert isinstance(data["recommendations"], list)
+
+    def test_get_recommendations_endpoint(self):
+        resp = client.get("/control/insights/recommendations")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "recommendations" in data
+        assert isinstance(data["recommendations"], list)
+        assert data["period"] == "all"
+
+    def test_get_recommendations_period(self):
+        resp = client.get("/control/insights/recommendations?period=24h")
+        assert resp.status_code == 200
+        assert resp.json()["period"] == "24h"

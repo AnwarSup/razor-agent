@@ -199,6 +199,15 @@ def get_insights(period: str = "all", _: None = Depends(require_token)) -> dict[
     return engine.telemetry.insights(period=period)
 
 
+@router.get("/insights/recommendations")
+def get_recommendations(period: str = "all", _: None = Depends(require_token)) -> dict[str, Any]:
+    """Return cost-saving recommendations only."""
+    if period not in {"all", "24h", "7d", "30d"}:
+        raise HTTPException(status_code=400, detail="period must be one of: all, 24h, 7d, 30d")
+    data = engine.telemetry.insights(period=period)
+    return {"period": period, "recommendations": data.get("recommendations", [])}
+
+
 @router.get("/savings")
 def get_savings(_: None = Depends(require_token)) -> dict[str, Any]:
     """Return aggregated RazorCut / RazorDelta / Telemetry savings."""

@@ -139,7 +139,7 @@ class Telemetry:
         gross_cost = cost_usd + cost_saved_usd
         total_possible_tokens = total_tokens + tokens_saved
 
-        return {
+        insights = {
             "period": period,
             "savings_summary": {
                 "total_runs": total_runs,
@@ -166,6 +166,8 @@ class Telemetry:
                 "avg_latency_ms": round(sum(r["latency_ms"] for r in runs) / total_runs, 2) if total_runs else 0.0,
             },
         }
+        insights["recommendations"] = self._recommendations(insights)
+        return insights
 
     def reset(self) -> None:
         for k in self._metrics:
@@ -218,6 +220,104 @@ class Telemetry:
         rows = [{"task": task, **values} for task, values in grouped.items()]
         rows.sort(key=lambda r: (r["cost_saved_usd"], r["tokens_saved"], r["runs"]), reverse=True)
         return rows[:top_n]
+
+    def _recommendations(self, insights: dict[str, Any]) -> list[dict[str, Any]]:
+        """Generate actionable cost-saving recommendations from insights data."""
+        recs: list[dict[str, Any]] = []
+        eff = insights.get("efficiency_metrics", {})
+        summary = insights.get("savings_summary", {})
+        mode_breakdown = insights.get("breakdown_by_mode", {})
+        provider_breakdown = insights.get("breakdown_by_provider", {})
+        total_runs = summary.get("total_runs", 0)
+
+        # Rec 1: savings rate low
+        savings_rate = summary.get("savings_rate", 0.0)
+        if savings_rate < 0.1 and total_runs >= 5:
+            recs.append({
+                "severity": "high",
+                "category": "razorcut",
+                "title": "Enable RazorCut context compression",
+                "detail": f"Savings rate only {savings_rate:.1%}. Most runs uncompressed.",
+                "action": "Set mode=hybrid or procedural; enable RazorCut in prepare() calls.",
+                "potential_saving_usd": summary.get("gross_cost_without_savings_usd", 0.0) * 0.15,
+            })
+
+        # Rec 2: procedural tasks running as agentic
+        agentic_runs = mode_breakdown.get("agentic", {}).get("runs", 0)
+        procedural_runs = mode_breakdown.get("procedural", {}).get("runs", 0)
+        if agentic_runs > procedural_runs * 2 and total_runs >= 10:
+            recs.append({
+                "severity": "high",
+                "category": "mode_selection",
+                "title": "Demote procedural tasks from agentic mode",
+                "detail": f"{agentic_runs} agentic vs {procedural_runs} procedural. Procedural tasks cost ~3-5x more as agentic.",
+                "action": "Tag known procedural tasks; route via procedural skill or mode=procedural.",
+                "potential_saving_usd": summary.get("cost_usd_total", 0.0) * 0.25,
+            })
+
+        # Rec 3: high cost/1k tokens
+        cost_per_1k = eff.get("cost_per_1k_tokens_usd", 0.0)
+        if cost_per_1k > 0.05 and total_runs >= 3:
+            recs.append({
+                "severity": "medium",
+                "category": "provider_routing",
+                "title": "Switch to cheaper provider for low-risk tasks",
+                "detail": f"Cost per 1K tokens = ${cost_per_1k:.4f}. Benchmark free/cheap alternatives.",
+                "action": "Run 'razor bench' to compare; route simple tasks to lowest-cost provider.",
+                "potential_saving_usd": summary.get("cost_usd_total", 0.0) * 0.20,
+            })
+
+        # Rec 4: high token savings rate but low cost savings
+        token_savings_rate = eff.get("token_savings_rate", 0.0)
+        if token_savings_rate > 0.3 and savings_rate < 0.15 and total_runs >= 5:
+            recs.append({
+                "severity": "medium",
+                "category": "delta_reuse",
+                "title": "Increase RazorDelta trace reuse",
+                "detail": f"Token compression {token_savings_rate:.1%} but cost savings only {savings_rate:.1%}.",
+                "action": "Warm delta cache with common task patterns; increase similarity threshold.",
+                "potential_saving_usd": summary.get("cost_usd_total", 0.0) * 0.10,
+            })
+
+        # Rec 5: failed runs eating budget
+        failed = eff.get("failed_runs", 0)
+        success = eff.get("successful_runs", 0)
+        if failed > success * 0.3 and total_runs >= 5:
+            recs.append({
+                "severity": "high",
+                "category": "reliability",
+                "title": "High failure rate burning budget",
+                "detail": f"{failed} failed vs {success} successful. Retries waste tokens without output.",
+                "action": "Add pre-flight validation; reduce timeout; route to more reliable provider.",
+                "potential_saving_usd": summary.get("cost_usd_total", 0.0) * (failed / max(total_runs, 1)),
+            })
+
+        # Rec 6: single provider dominance
+        if provider_breakdown and len(provider_breakdown) == 1 and total_runs >= 10:
+            provider_name = next(iter(provider_breakdown.keys()))
+            recs.append({
+                "severity": "low",
+                "category": "provider_routing",
+                "title": "Diversify provider mix",
+                "detail": f"All {total_runs} runs via {provider_name}. No fallback = no price arbitrage.",
+                "action": "Register at least 2 providers; enable cost-aware routing.",
+                "potential_saving_usd": summary.get("cost_usd_total", 0.0) * 0.10,
+            })
+
+        # Rec 7: blocked runs
+        blocked = eff.get("blocked_runs", 0)
+        if blocked > 0:
+            recs.append({
+                "severity": "medium",
+                "category": "policy",
+                "title": f"Review {blocked} blocked runs",
+                "detail": "Policy denials may indicate overly strict guardrails.",
+                "action": "Audit blocked traces; tune policy thresholds if false positives.",
+                "potential_saving_usd": 0.0,
+            })
+
+        recs.sort(key=lambda r: (r["severity"] != "high", r["severity"] != "medium", r.get("potential_saving_usd", 0)), reverse=True)
+        return recs
 
     def _rounded(self, values: dict[str, Any]) -> dict[str, Any]:
         return {

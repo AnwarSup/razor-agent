@@ -700,6 +700,27 @@ def insights(ctx, period, fmt):
             ],
         )
 
+    # Recommendations
+    recommendations = data.get("recommendations", [])
+    if recommendations:
+        console.print()
+        rec_table = Table(title="Recommendations")
+        rec_table.add_column("Severity", style="red", width=8)
+        rec_table.add_column("Category", style="cyan", width=14)
+        rec_table.add_column("Title", style="white")
+        rec_table.add_column("Potential", style="green", justify="right")
+        for rec in recommendations:
+            sev_color = {"high": "red", "medium": "yellow", "low": "green"}.get(rec.get("severity", ""), "white")
+            pot = rec.get("potential_saving_usd", 0.0)
+            rec_table.add_row(
+                f"[{sev_color}]{rec['severity']}[/{sev_color}]",
+                rec.get("category", ""),
+                rec.get("title", "")[:50],
+                f"${pot:.4f}" if pot else "-",
+            )
+        console.print(rec_table)
+        console.print("[dim]Use 'razor run' with --mode=procedural to reduce agentic overhead.[/dim]")
+
 
 @main.group()
 def runs():
