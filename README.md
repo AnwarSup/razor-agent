@@ -53,6 +53,41 @@ Razor Agent targets teams running AI agents at scale who need **cost control** a
 - **RazorReplay** — Trace replay for debugging and regression testing.
 - **Multi-tenant SaaS** — Tenant-isolated execution, API keys, quota, webhooks.
 
+## Provider Setup (Wajib sebelum `razor run`)
+
+Razor tidak punya default provider berfungsi. Kamu harus mengonfigurasi setidaknya satu provider sebelum menjalankan.
+
+### Opsi A: env vars (cepat)
+
+```bash
+export FREEMODEL_API_KEY=fm_xxxx
+export OPENAI_API_KEY=sk-xxxx
+```
+
+### Opsi B: config.yaml (disarankan)
+
+Edit `~/.config/razor/config.yaml` atau buat `.razorrc.yaml` di project root:
+
+```yaml
+providers:
+  - name: ninerouter
+    kind: llm
+    provider_type: openai-compatible
+    base_url: https://api.ninerouter.com/v1
+    model: gpt-4o-mini
+    api_key_ref: env:NINEROUTER_API_KEY
+    priority: 1
+    is_free: true
+```
+
+**Jangan hardcode API key.** Gunakan `api_key_ref: env:VAR_NAME` atau secret store (`razor secrets write OPENAI_API_KEY sk-xxxx`).
+
+### Verifikasi
+
+```bash
+razor providers  # harus ≥1 "yes"
+```
+
 ## Quick Start
 
 ```bash

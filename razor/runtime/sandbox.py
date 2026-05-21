@@ -60,6 +60,7 @@ class SubprocessRunner:
             proc_env["TMP"] = tmpdir
 
             try:
+                self._validate_command(command)
                 completed = subprocess.run(
                     command,
                     input=stdin_text,
@@ -93,6 +94,22 @@ class SubprocessRunner:
                     metadata={"restricted_cwd": str(workdir)},
                 )
 
+
+    def _validate_command(self, command: list[str]) -> None:
+        """Strict mode: only allow whitelisted binaries or fail."""
+        import os as _os
+        strict = _os.environ.get("RAZOR_SANDBOX_STRICT", "0") == "1"
+        if not strict:
+            return
+        if not command:
+            raise ValueError("Empty command not allowed")
+        allowed = {"python3","python","bash","sh","ls","cat","echo","pwd","mkdir","rm","touch","chmod","git","curl","wget","jq","sed","awk","grep","find","tar","zip","unzip","base64","openssl","node","npm","npx","cargo","go"}
+        exe = command[0]
+        basename = _os.path.basename(exe)
+        if exe.startswith("/") and basename not in allowed:
+            raise ValueError(f"Command not whitelisted (abs path): {basename}")
+        if basename not in allowed:
+            raise ValueError(f"Command not whitelisted: {basename}")
 
 class DockerRunner:
     """Future backend: isolated Docker-based execution."""

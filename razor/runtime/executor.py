@@ -165,7 +165,22 @@ class AgentRunner:
 
         input_tokens = razorcut.compression.compressed_tokens
         output_tokens = razorcut.budget.max_output_tokens or (80 if plan.mode == "hybrid" else 220)
-        response = self.provider.call(prompt=prompt, input_tokens=input_tokens, output_tokens=output_tokens)
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+        _deadline = getattr(self.provider, '_timeout', getattr(self.provider, 'DEFAULT_TIMEOUT', 90))
+        try:
+            with ThreadPoolExecutor(max_workers=1) as _pool:
+                _fut = _pool.submit(self.provider.call, prompt=prompt, input_tokens=input_tokens, output_tokens=output_tokens)
+                response = _fut.result(timeout=_deadline)
+        except (FuturesTimeout, Exception) as _exc:
+            if isinstance(_exc, FuturesTimeout):
+                return ExecutionResult(
+                    task_id=envelope.task_id, trace_id=envelope.trace_id,
+                    status="failed", mode_used=plan.mode,
+                    failure={"reason": f"provider timeout after {_deadline}s"},
+                    summary=f"Provider {self.provider.name} timed out after {_deadline}s",
+                    provider_used=self.provider.name, model_used=getattr(self.provider, "model", None),
+                )
+            raise
         content = self._extract_content(response)
         real_latency = response.get("latency_ms") if isinstance(response, dict) else None
         real_latency = real_latency or getattr(self.provider, "avg_latency_ms", 1000)

@@ -49,7 +49,9 @@ class TaskDecomposer:
 
     def decompose(self, user_input: str) -> list[SubTask]:
         """Naively split by connectors; each part becomes a subtask."""
-        splitters = r"\b(then|and then|after that|next|finally|first|lalu|kemudian|setelah itu|;)\b"
+        _connectors = ["then","and then","after that","next","finally","first","lalu","kemudian","setelah itu",";"]
+        escaped = [re.escape(c) for c in _connectors]
+        splitters = r"\b(?:" + "|".join(escaped) + r")\b"
         parts = [p.strip() for p in re.split(splitters, user_input, flags=re.IGNORECASE) if p.strip()]
         # filter out connector words
         connector_words = {"then", "and then", "after that", "next", "finally", "first",

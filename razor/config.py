@@ -79,13 +79,8 @@ class RazorConfig:
 
     @classmethod
     def default(cls) -> RazorConfig:
-        return cls(
-            providers=[
-                ProviderConfig(name="mimo-free", kind="llm", is_free=True, priority=1),
-                ProviderConfig(name="openai", kind="llm", priority=2),
-                ProviderConfig(name="anthropic", kind="llm", priority=3),
-            ]
-        )
+        # No dummy providers — user must configure via env or config.yaml
+        return cls(providers=[])
 
     @classmethod
     def _from_dict(cls, data: dict) -> RazorConfig:

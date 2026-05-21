@@ -149,7 +149,7 @@ class Telemetry:
                 "cost_usd_total": round(cost_usd, 6),
                 "cost_saved_usd_total": round(cost_saved_usd, 6),
                 "gross_cost_without_savings_usd": round(gross_cost, 6),
-                "savings_rate": round(cost_saved_usd / gross_cost, 6) if gross_cost > 0 else 0.0,
+                "savings_rate": round(cost_saved_usd / gross_cost, 6) if gross_cost and gross_cost > 0 else 0.0,
             },
             "breakdown_by_provider": self._breakdown(runs, "provider"),
             "breakdown_by_mode": self._breakdown(runs, "mode"),

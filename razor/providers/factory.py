@@ -98,7 +98,7 @@ class ProviderFactory:
 
     @staticmethod
     def from_env() -> list[BaseProvider]:
-        """Create providers from environment variables."""
+        """Create providers from environment variables (fallback if config.providers empty)."""
         providers: list[BaseProvider] = []
 
         if os.environ.get("OPENAI_API_KEY"):
