@@ -13,11 +13,13 @@ from rich.table import Table
 from rich.panel import Panel
 
 from razor import __version__
-from razor.config import RazorConfig
+from razor.config import RazorConfig, DEFAULT_CONFIG_PATH
 from razor.runtime.engine import ExecutionEngine
 from razor.runtime.planner import TaskEnvelope
 from razor.providers.llm.mimo import MiMoProvider
 from razor.providers.llm.openai import OpenAIProvider
+from razor.security.secrets import secret_path, read_secret, delete_secret, mask_secret, write_secret
+from razor.providers.factory import ProviderFactory
 
 console = Console()
 
@@ -30,18 +32,14 @@ console = Console()
 def main(ctx, config, debug):
     """Razor Agent — Provider-agnostic autonomous execution runtime."""
     ctx.ensure_object(dict)
-    cfg = RazorConfig.from_file(config) if config else RazorConfig.default()
+    cfg = RazorConfig.from_file(config) if config else RazorConfig.from_file(DEFAULT_CONFIG_PATH)
     if debug:
         cfg.debug = True
     ctx.obj["config"] = cfg
+    ctx.obj["config_path"] = Path(config).expanduser() if config else DEFAULT_CONFIG_PATH
     ctx.obj["engine"] = ExecutionEngine(config=cfg)
 
     engine = ctx.obj["engine"]
-    for pc in cfg.providers:
-        if pc.name.startswith("mimo"):
-            engine.register_provider(MiMoProvider(api_key=pc.api_key, is_free=pc.is_free))
-        elif pc.name == "openai":
-            engine.register_provider(OpenAIProvider(api_key=pc.api_key))
 
     if ctx.invoked_subcommand is None:
         welcome = (
@@ -730,6 +728,203 @@ def init(path):
     cfg = RazorConfig.default()
     cfg.to_file(config_path)
     console.print(f"[green]Config initialized at[/green] {config_path}")
+
+
+# ========== PROVIDER MANAGEMENT ==========
+
+@main.group()
+def provider():
+    """Manage LLM providers."""
+    pass
+
+
+@provider.command("list")
+@click.pass_context
+def provider_list(ctx):
+    """List configured providers."""
+    cfg = ctx.obj["config"]
+    if not cfg.providers:
+        console.print("[yellow]No providers in config[/yellow]")
+        return
+    table = Table(title="Configured Providers")
+    table.add_column("Name", style="cyan")
+    table.add_column("Type", style="magenta")
+    table.add_column("Model", style="green")
+    table.add_column("Base URL", style="blue")
+    table.add_column("API Key", style="red")
+    table.add_column("Free", style="yellow")
+    for pc in cfg.providers:
+        key_display = "-"
+        if pc.api_key_ref:
+            key_display = f"ref:{pc.api_key_ref}"
+        elif pc.api_key:
+            key_display = mask_secret(pc.api_key)
+        table.add_row(
+            pc.name,
+            pc.provider_type,
+            pc.model or "-",
+            pc.base_url or "-",
+            key_display,
+            "yes" if pc.is_free else "no",
+        )
+    console.print(table)
+
+
+@provider.command("add")
+@click.argument("name")
+@click.option("--type", "provider_type", default="openai-compatible", type=click.Choice(["openai-compatible", "anthropic", "mimo", "openai", "claude"]))
+@click.option("--model", default=None)
+@click.option("--base-url", default=None)
+@click.option("--api-key", "api_key", default=None, help="API key directly (or use --api-key-ref)")
+@click.option("--api-key-ref", "api_key_ref", default=None, help="Secret name in razor secret store")
+@click.option("--free", is_flag=True, help="Mark as free provider")
+@click.option("--priority", type=int, default=0)
+@click.pass_context
+def provider_add(ctx, name, provider_type, model, base_url, api_key, api_key_ref, free, priority):
+    """Add a provider to config."""
+    from razor.config import ProviderConfig
+    cfg = ctx.obj["config"]
+
+    # API keys must never be persisted in config.yaml.
+    # If user passes --api-key, move it into local secret store and keep only api_key_ref.
+    if api_key:
+        api_key_ref = api_key_ref or name
+        write_secret(api_key_ref, api_key)
+        api_key = None
+    elif api_key_ref:
+        if not read_secret(api_key_ref):
+            console.print(f"[red]Secret '{api_key_ref}' not found[/red]")
+            return
+
+    pc = ProviderConfig(
+        name=name,
+        provider_type=provider_type,
+        model=model,
+        base_url=base_url,
+        api_key=api_key,
+        api_key_ref=api_key_ref,
+        is_free=free,
+        priority=priority,
+        enabled=True,
+    )
+    cfg.providers.append(pc)
+
+    # persist
+    config_path = ctx.obj.get("config_path", DEFAULT_CONFIG_PATH)
+    cfg.to_file(Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH)
+    console.print(f"[green]Added provider '{name}' ({provider_type})[/green]")
+
+
+@provider.command("remove")
+@click.argument("name")
+@click.pass_context
+def provider_remove(ctx, name):
+    """Remove a provider from config."""
+    cfg = ctx.obj["config"]
+    original = len(cfg.providers)
+    cfg.providers = [p for p in cfg.providers if p.name != name]
+    if len(cfg.providers) < original:
+        config_path = ctx.obj.get("config_path", DEFAULT_CONFIG_PATH)
+        cfg.to_file(Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH)
+        console.print(f"[green]Removed provider '{name}'[/green]")
+    else:
+        console.print(f"[yellow]Provider '{name}' not found[/yellow]")
+
+
+@provider.command("test")
+@click.argument("name")
+@click.pass_context
+def provider_test(ctx, name):
+    """Test connectivity to a provider."""
+    from razor.providers.factory import _from_provider_config
+    cfg = ctx.obj["config"]
+    pc = next((p for p in cfg.providers if p.name == name), None)
+    if not pc:
+        console.print(f"[red]Provider '{name}' not found[/red]")
+        return
+    provider = _from_provider_config(pc)
+    if not provider:
+        console.print(f"[red]Failed to build provider '{name}'[/red]")
+        return
+
+    with console.status(f"[cyan]Testing {name}..."):
+        result = ProviderFactory.test_connection(provider)
+
+    if result["ok"]:
+        console.print(Panel(
+            f"[green]✓ Connection OK[/green]\n"
+            f"Latency: {result['latency_ms']}ms\n"
+            f"Model: {result.get('model', '-')}\n"
+            f"Preview: {result.get('content_preview', '')[:60]}",
+            title=f"Provider: {name}",
+        ))
+    else:
+        console.print(Panel(
+            f"[red]✗ Failed[/red]\n"
+            f"Error: {result.get('error', 'unknown')}",
+            title=f"Provider: {name}",
+        ))
+
+
+# ========== SECRET MANAGEMENT ==========
+
+@main.group()
+def secret():
+    """Manage secrets (API keys) locally."""
+    pass
+
+
+@secret.command("list")
+def secret_list():
+    """List secret names (not values)."""
+    from razor.security.secrets import ensure_secret_dir, SECRET_DIR
+    ensure_secret_dir()
+    files = list(SECRET_DIR.glob("*.key"))
+    if not files:
+        console.print("[yellow]No secrets stored[/yellow]")
+        return
+    console.print("[bold]Stored secrets:[/bold]")
+    for f in files:
+        console.print(f"  • {f.stem}")
+
+
+@secret.command("set")
+@click.argument("name")
+def secret_set(name):
+    """Set a secret interactively (reads from stdin, safe)."""
+    import getpass
+    from razor.security.secrets import write_secret, ensure_secret_dir
+
+    ensure_secret_dir()
+    val = getpass.getpass(f"Enter secret value for '{name}': ")
+    if not val:
+        console.print("[red]Secret cannot be empty[/red]")
+        return
+    write_secret(name, val)
+    console.print(f"[green]Saved secret '{name}'[/green]")
+
+
+@secret.command("delete")
+@click.argument("name")
+def secret_delete(name):
+    """Delete a secret."""
+    if delete_secret(name):
+        console.print(f"[green]Deleted secret '{name}'[/green]")
+    else:
+        console.print(f"[yellow]Secret '{name}' not found[/yellow]")
+
+
+@secret.command("path")
+@click.argument("name", required=False)
+def secret_path_cmd(name):
+    """Show secret storage path(s)."""
+    from razor.security.secrets import ensure_secret_dir, SECRET_DIR
+    ensure_secret_dir()
+    if name:
+        p = secret_path(name)
+        console.print(str(p))
+    else:
+        console.print(str(SECRET_DIR))
 
 
 if __name__ == "__main__":

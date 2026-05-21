@@ -38,8 +38,10 @@ class ProviderConfig:
     name: str
     kind: str = "llm"
     api_key: str | None = None
+    api_key_ref: str | None = None
     base_url: str | None = None
     model: str | None = None
+    provider_type: str = "openai-compatible"
     priority: int = 0
     is_free: bool = False
     enabled: bool = True
@@ -133,8 +135,10 @@ class RazorConfig:
                     "name": p.name,
                     "kind": p.kind,
                     "api_key": p.api_key,
+                    "api_key_ref": p.api_key_ref,
                     "base_url": p.base_url,
                     "model": p.model,
+                    "provider_type": p.provider_type,
                     "priority": p.priority,
                     "is_free": p.is_free,
                     "enabled": p.enabled,
