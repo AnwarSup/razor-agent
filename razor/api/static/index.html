@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Razor Agent Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .glass { backdrop-filter: blur(16px); background: rgba(15, 23, 42, .72); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="max-w-7xl mx-auto px-6 py-8 space-y-6">
+    <header class="flex items-center justify-between">
+      <div>
+        <h1 class="text-3xl font-bold">Razor Control Plane</h1>
+        <p class="text-slate-400">Enterprise ops dashboard</p>
+      </div>
+      <div class="flex gap-3 items-center">
+        <input id="baseUrl" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-72" placeholder="API base URL" />
+        <input id="token" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-72" placeholder="Bearer token" />
+        <button id="saveCfg" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold px-4 py-2 rounded">Save</button>
+      </div>
+    </header>
+
+    <section class="grid md:grid-cols-3 gap-4">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-3">Bench</h2>
+        <pre id="bench" class="text-xs whitespace-pre-wrap text-cyan-200">Loading...</pre>
+      </div>
+      <div class="glass rounded-xl p-4 md:col-span-2">
+        <h2 class="font-semibold mb-3">Runs</h2>
+        <div id="runs" class="space-y-3 text-sm">Loading...</div>
+      </div>
+    </section>
+
+    <section class="grid md:grid-cols-2 gap-4">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-3">Proof</h2>
+        <div class="flex gap-2 mb-3">
+          <input id="traceId" class="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm" placeholder="trace_id" />
+          <button id="loadProof" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded">Load</button>
+        </div>
+        <pre id="proof" class="text-xs whitespace-pre-wrap text-emerald-200">No proof loaded.</pre>
+      </div>
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-3">Guard</h2>
+        <div class="flex gap-2 mb-2">
+          <input id="taskId" class="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm" placeholder="task_id" />
+          <button id="approve" class="bg-lime-500 hover:bg-lime-400 text-slate-950 font-semibold px-4 py-2 rounded">Approve</button>
+          <button id="deny" class="bg-rose-500 hover:bg-rose-400 text-slate-950 font-semibold px-4 py-2 rounded">Deny</button>
+        </div>
+        <pre id="guard" class="text-xs whitespace-pre-wrap text-rose-200">Idle.</pre>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const cfg = JSON.parse(localStorage.getItem('razor-dashboard') || '{}');
+    baseUrl.value = cfg.baseUrl || window.location.origin;
+    token.value = cfg.token || '';
+
+    function headers() {
+      const h = {'Content-Type': 'application/json'};
+      if (token.value) h['Authorization'] = `Bearer ${token.value}`;
+      return h;
+    }
+
+    async function jget(path) {
+      const r = await fetch(`${baseUrl.value}${path}`, {headers: headers()});
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    }
+    async function jpost(path) {
+      const r = await fetch(`${baseUrl.value}${path}`, {method:'POST', headers: headers()});
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    }
+
+    saveCfg.onclick = () => {
+      localStorage.setItem('razor-dashboard', JSON.stringify({baseUrl: baseUrl.value, token: token.value}));
+      alert('Saved');
+      refreshAll();
+    };
+
+    loadProof.onclick = async () => {
+      try { proof.textContent = JSON.stringify(await jget(`/control/proof/${traceId.value}`), null, 2); }
+      catch (e) { proof.textContent = e.message; }
+    };
+    approve.onclick = async () => {
+      try { guard.textContent = JSON.stringify(await jpost(`/guard/approve/${taskId.value}`), null, 2); }
+      catch (e) { guard.textContent = e.message; }
+    };
+    deny.onclick = async () => {
+      try { guard.textContent = JSON.stringify(await jpost(`/guard/deny/${taskId.value}`), null, 2); }
+      catch (e) { guard.textContent = e.message; }
+    };
+
+    async function refreshAll() {
+      try {
+        const b = await jget('/control/bench');
+        bench.textContent = JSON.stringify(b, null, 2);
+      } catch (e) { bench.textContent = e.message; }
+      try {
+        const r = await jget('/control/runs');
+        runs.innerHTML = r.items.map(x => `<div class="border border-slate-800 rounded p-3"><div class="font-semibold">${x.task_id}</div><div class="text-slate-400 text-xs">${x.result_status} • ${x.created_at || ''}</div></div>`).join('');
+      } catch (e) { runs.textContent = e.message; }
+    }
+    refreshAll();
+    setInterval(refreshAll, 10000);
+  </script>
+</body>
+</html>

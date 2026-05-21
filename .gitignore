@@ -1,0 +1,47 @@
+# Secrets / credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_*
+*_rsa
+*_ed25519
+credentials/
+secrets/
+private/
+wallet*.json
+*_wallet.json
+*-wallet.json
+*.keypair
+auth-tokens.json
+x_tokens.json
+cookies.json
+session*.json
+
+# State / databases / logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+*.state
+*.lock
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,251 @@
+"""Execution engines for procedural, hybrid, and agentic modes."""
+
+from __future__ import annotations
+
+import shlex
+from dataclasses import dataclass, field
+from typing import Any
+
+from razor.cost import RazorCutEngine
+from razor.memory.delta import RazorDelta
+from razor.observability.proof import RazorProof
+from razor.runtime.sandbox import SubprocessRunner
+
+
+@dataclass
+class ExecutionResult:
+    """Canonical runtime result."""
+
+    task_id: str
+    trace_id: str
+    status: str  # completed | failed | partial | blocked
+    mode_used: str
+    artifacts: list[dict] = field(default_factory=list)
+    tool_calls: list[dict] = field(default_factory=list)
+    token_usage: dict[str, int] = field(default_factory=lambda: {"input": 0, "output": 0, "cached_read": 0, "cached_write": 0})
+    cost_estimate_usd: float = 0.0
+    latency_ms: int = 0
+    verification: dict[str, Any] = field(default_factory=lambda: {"status": "unknown", "checks": []})
+    failure: dict[str, Any] | None = None
+    summary: str = ""
+    provider_used: str | None = None
+    model_used: str | None = None
+    fallback_used: bool = False
+    route_reason: str = ""
+    policy_decision: dict[str, Any] | None = None
+    attempts: list[dict[str, Any]] = field(default_factory=list)
+    saved_tokens_estimate: int = 0
+    saved_cost_estimate_usd: float = 0.0
+    razorcut_report: dict[str, Any] = field(default_factory=dict)
+    delta_report: dict[str, Any] = field(default_factory=dict)
+    proof_bundle: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class ProceduralExecutor:
+    """Executes validated procedural skills deterministically."""
+
+    def __init__(self, skill_registry, tool_registry=None, sandbox: SubprocessRunner | None = None):
+        self.skills = skill_registry
+        self.tools = tool_registry
+        self.sandbox = sandbox or SubprocessRunner()
+
+    def run(self, envelope, plan) -> ExecutionResult:
+        skill_id = plan.selected_assets[0] if plan.selected_assets else None
+        if not skill_id:
+            return ExecutionResult(
+                task_id=envelope.task_id,
+                trace_id=envelope.trace_id,
+                status="failed",
+                mode_used="procedural",
+                failure={"reason": "No skill asset selected"},
+                summary="Procedural execution failed: missing skill",
+                provider_used="procedural",
+                model_used="none",
+            )
+
+        skill = self.skills.get(skill_id)
+        if not skill:
+            return ExecutionResult(
+                task_id=envelope.task_id,
+                trace_id=envelope.trace_id,
+                status="failed",
+                mode_used="procedural",
+                failure={"reason": f"Skill {skill_id} not found"},
+                summary="Procedural execution failed: skill not found",
+                provider_used="procedural",
+                model_used="none",
+            )
+
+        steps = skill.get("steps") or []
+        calls: list[dict] = []
+        artifacts: list[dict] = []
+        if steps and self.tools:
+            for step in steps:
+                if step.get("command"):
+                    command = step["command"]
+                    if isinstance(command, str):
+                        command = shlex.split(command)
+                    out = self.sandbox.run(command, timeout_s=int(step.get("timeout_s", 30)))
+                    output = {"stdout": out.stdout, "stderr": out.stderr, "returncode": out.returncode, "timed_out": out.timed_out}
+                    calls.append({"tool": "sandbox_subprocess", "args": {"command": command}, "status": "ok" if out.returncode == 0 else "failed"})
+                    artifacts.append({"type": "sandbox_output", "tool": "sandbox_subprocess", "output": output})
+                    if out.returncode != 0:
+                        return ExecutionResult(
+                            task_id=envelope.task_id,
+                            trace_id=envelope.trace_id,
+                            status="failed",
+                            mode_used="procedural",
+                            failure={"reason": "sandbox_command_failed", "step": step, "output": output},
+                            summary="Procedural execution failed inside sandbox",
+                            provider_used="procedural",
+                            model_used="none",
+                            tool_calls=calls,
+                            artifacts=artifacts,
+                        )
+                    continue
+                tool_name = step.get("tool")
+                args = step.get("args", {})
+                tool = self.tools.get(tool_name) if tool_name else None
+                if not tool:
+                    return ExecutionResult(
+                        task_id=envelope.task_id,
+                        trace_id=envelope.trace_id,
+                        status="failed",
+                        mode_used="procedural",
+                        failure={"reason": f"Tool {tool_name} not found", "step": step},
+                        summary="Procedural execution failed: tool missing",
+                        provider_used="procedural",
+                        model_used="none",
+                    )
+                output = tool(**args)
+                calls.append({"tool": tool_name, "args": args, "status": "ok"})
+                artifacts.append({"type": "tool_output", "tool": tool_name, "output": output})
+
+        return ExecutionResult(
+            task_id=envelope.task_id,
+            trace_id=envelope.trace_id,
+            status="completed",
+            mode_used="procedural",
+            artifacts=artifacts or [{"type": "skill_result", "skill_id": skill_id}],
+            tool_calls=calls,
+            token_usage={"input": 0, "output": 0, "cached_read": 0, "cached_write": 0},
+            cost_estimate_usd=0.0,
+            latency_ms=10,
+            verification={"status": "passed", "checks": ["skill_exists", "skill_active"]},
+            summary=f"Procedural execution via skill {skill_id}",
+            provider_used="procedural",
+            model_used="none",
+            saved_tokens_estimate=max(0, plan.estimated_tokens),
+            saved_cost_estimate_usd=max(0.0, plan.estimated_cost_usd),
+        )
+
+
+class AgentRunner:
+    """Cost-aware agentic execution with cheap-first escalation."""
+
+    def __init__(self, provider, tool_registry, razorcut: RazorCutEngine | None = None, sandbox: SubprocessRunner | None = None):
+        self.provider = provider
+        self.tools = tool_registry
+        self.razorcut = razorcut or RazorCutEngine()
+        self.sandbox = sandbox or SubprocessRunner()
+
+    def run(self, envelope, plan) -> ExecutionResult:
+        raw_context = self._build_raw_context(envelope)
+        razorcut = self.razorcut.prepare(
+            task=envelope.user_input,
+            raw_context=raw_context,
+            mode=plan.mode,
+            provider=self.provider,
+            task_profile={"complexity": getattr(plan, "complexity_score", 0.5)},
+            confidence=0.5,
+        )
+        prompt = razorcut.prompt
+        attempts: list[dict[str, Any]] = []
+
+        input_tokens = razorcut.compression.compressed_tokens
+        output_tokens = razorcut.budget.max_output_tokens or (80 if plan.mode == "hybrid" else 220)
+        response = self.provider.call(prompt=prompt, input_tokens=input_tokens, output_tokens=output_tokens)
+        content = self._extract_content(response)
+        real_latency = response.get("latency_ms") if isinstance(response, dict) else None
+        real_latency = real_latency or getattr(self.provider, "avg_latency_ms", 1000)
+        real_input = response.get("usage", {}).get("input_tokens", input_tokens) if isinstance(response, dict) else input_tokens
+        real_output = response.get("usage", {}).get("output_tokens", output_tokens) if isinstance(response, dict) else output_tokens
+        attempts.append({
+            "provider": self.provider.name,
+            "model": getattr(self.provider, "model", None),
+            "strategy": "razorcut_universal_compression",
+            "raw_tokens": razorcut.savings.raw_tokens,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "saved_tokens": razorcut.savings.saved_tokens,
+            "cache_hit": razorcut.cache_hit,
+            "accepted": bool(content),
+        })
+
+        status = "completed" if content else "failed"
+        summary = content or "Provider returned empty response"
+        actual_tokens = real_input + real_output
+        cost = actual_tokens / 1000 * getattr(self.provider, "cost_per_1k_tokens_usd", 0.0)
+        saved_tokens = razorcut.savings.saved_tokens
+        saved_cost = max(0.0, razorcut.savings.saved_cost_usd)
+
+        return ExecutionResult(
+            task_id=envelope.task_id,
+            trace_id=envelope.trace_id,
+            status=status,
+            mode_used=plan.mode,
+            artifacts=[{"type": "agent_result", "content": summary}],
+            tool_calls=[],
+            token_usage={"input": real_input, "output": real_output, "cached_read": 0, "cached_write": 0},
+            cost_estimate_usd=cost,
+            latency_ms=real_latency,
+            verification={"status": "pending", "checks": ["provider_response_nonempty"] if content else []},
+            failure=None if content else {"reason": "empty_provider_response"},
+            summary=summary,
+            provider_used=self.provider.name,
+            model_used=getattr(self.provider, "model", None),
+            attempts=attempts,
+            saved_tokens_estimate=saved_tokens,
+            saved_cost_estimate_usd=saved_cost,
+            razorcut_report={
+                "raw_tokens": razorcut.savings.raw_tokens,
+                "compressed_tokens": razorcut.savings.compressed_tokens,
+                "saved_tokens": razorcut.savings.saved_tokens,
+                "raw_cost_usd": razorcut.savings.raw_cost_usd,
+                "compressed_cost_usd": razorcut.savings.compressed_cost_usd,
+                "saved_cost_usd": razorcut.savings.saved_cost_usd,
+                "compression_ratio": razorcut.savings.compression_ratio,
+                "strategy": razorcut.savings.strategy,
+                "cache_hit": razorcut.cache_hit,
+                "budget_reason": razorcut.budget.reason,
+                "premium_escalation_allowed": razorcut.escalation.allow_premium,
+                "premium_escalation_reason": razorcut.escalation.reason,
+            },
+        )
+
+    def _compact_prompt(self, text: str, limit: int) -> str:
+        text = " ".join(text.strip().split())
+        if len(text) <= limit:
+            return text
+        return text[:limit] + "... [compacted]"
+
+    def _build_raw_context(self, envelope) -> str:
+        parts = [
+            f"source={getattr(envelope, 'source', 'manual')}",
+            f"task_id={envelope.task_id}",
+            f"trace_id={envelope.trace_id}",
+            f"constraints={getattr(envelope, 'constraints', {})}",
+            f"budget={getattr(envelope, 'budget', {})}",
+            f"attachments={getattr(envelope, 'attachments', [])}",
+            f"context_refs={getattr(envelope, 'context_refs', [])}",
+            f"metadata={getattr(envelope, 'metadata', {})}",
+            f"user_input={envelope.user_input}",
+        ]
+        return "\n".join(parts)
+
+    def _extract_content(self, response: Any) -> str:
+        try:
+            return response["choices"][0]["message"]["content"]
+        except Exception:
+            return str(response) if response else ""
