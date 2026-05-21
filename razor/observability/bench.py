@@ -103,6 +103,31 @@ class RazorBench:
         with self._db.read() as conn:
             return [dict(r) for r in conn.execute(query, (*params, limit)).fetchall()]
 
+    def stats(self, tenant_id: str = "system", task_type: str | None = None) -> list[dict[str, Any]]:
+        where = "WHERE tenant_id=?"
+        params: list[Any] = [tenant_id]
+        if task_type:
+            where += " AND task_type=?"
+            params.append(task_type)
+        query = f"""
+            SELECT provider,
+                   task_type,
+                   COUNT(*) AS total_runs,
+                   AVG(success) AS success_rate,
+                   AVG(cost_usd) AS avg_cost,
+                   AVG(latency_ms) AS avg_latency
+            FROM bench_runs
+            {where}
+            GROUP BY provider, task_type
+            ORDER BY AVG(success) DESC, AVG(cost_usd) ASC, AVG(latency_ms) ASC, COUNT(*) DESC, provider ASC
+        """
+        with self._db.read() as conn:
+            return [dict(r) for r in conn.execute(query, tuple(params)).fetchall()]
+
+    def best_provider(self, tenant_id: str = "system", task_type: str | None = None) -> dict[str, Any] | None:
+        s = self.stats(tenant_id=tenant_id, task_type=task_type)
+        return s[0] if s else None
+
     def task_type(self, user_input: str) -> str:
         text = user_input.lower()
         if any(w in text for w in ["debug", "error", "traceback", "log"]):

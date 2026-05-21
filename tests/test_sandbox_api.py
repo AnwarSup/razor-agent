@@ -41,6 +41,9 @@ def test_api_runs_bench_proof_guard_endpoints():
     assert runs.status_code == 200
     bench = client.get("/control/bench", headers=h)
     assert bench.status_code == 200
+    providers = client.get("/control/bench/providers", headers=h)
+    assert providers.status_code == 200
+    assert "best_provider" in providers.json()
     proof = client.get("/control/proof/missing-trace", headers=h)
     assert proof.status_code == 404
     approve = client.post("/guard/approve/task-1", headers=h)

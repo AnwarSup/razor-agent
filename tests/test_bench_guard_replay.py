@@ -15,6 +15,19 @@ def test_razorbench_records_and_ranks(tmp_path):
     assert ranked[0]["provider"] == "cheap"
 
 
+def test_razorbench_stats_and_best_provider(tmp_path):
+    bench = RazorBench(db_path=str(tmp_path / "bench.db"))
+    bench.record(BenchRecord("fast", "m1", "coding", True, 0.9, 90, 0.20, 10, 20))
+    bench.record(BenchRecord("cheap", "m2", "coding", True, 0.9, 150, 0.01, 10, 20))
+    bench.record(BenchRecord("cheap", "m2", "coding", False, 0.0, 200, 0.01, 10, 20))
+    stats = bench.stats(task_type="coding")
+
+    assert stats[0]["provider"] == "fast"
+    assert stats[0]["total_runs"] == 1
+    assert stats[0]["success_rate"] == 1.0
+    assert bench.best_provider(task_type="coding")["provider"] == "fast"
+
+
 def test_razorguard_blocks_side_effect_when_disabled():
     guard = RazorGuard()
     env = TaskEnvelope(user_input="delete production files", constraints={"allow_side_effects": False})
