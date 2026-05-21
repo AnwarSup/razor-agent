@@ -51,3 +51,11 @@ class GuardDecisionResponse(BaseModel):
     decision: str
     status: str
     timestamp: str
+
+
+class RazorCutAuditRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=100_000)
+    task: str = ""
+    mode: str = "procedural"
+    max_tokens: int = Field(default=1600, ge=100, le=32000)
+    cost_per_1k_tokens_usd: float = Field(default=0.0, ge=0.0)

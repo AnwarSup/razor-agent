@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sys
+import json
 from pathlib import Path
+from typing import Any
 
 import click
 from rich.console import Console
@@ -287,11 +289,207 @@ def bench(ctx, task_type):
 
 
 
+@main.group()
+def runs():
+    """Trace and observability commands."""
+    pass
+
+
+@runs.command(name="timeline")
+@click.argument("trace_id")
+@click.pass_context
+def runs_timeline(ctx, trace_id):
+    """Show ordered execution timeline for a trace."""
+    engine = ctx.obj["engine"]
+    steps = engine.replay.timeline(trace_id)
+
+    if not steps:
+        console.print("[yellow]No timeline found for this trace_id.[/yellow]")
+        return
+
+    table = Table(title=f"RazorTimeline — {trace_id}", show_lines=True)
+    table.add_column("#", style="cyan", width=3)
+    table.add_column("Component", style="bold")
+    table.add_column("Event", style="white")
+    table.add_column("Status", style="green")
+    table.add_column("Latency", justify="right")
+
+    for idx, step in enumerate(steps, 1):
+        latency = step.metadata.get("latency_ms", "-") if step.metadata else "-"
+        status_color = "green" if step.status == "success" else ("red" if step.status == "error" else "yellow")
+        table.add_row(
+            str(idx),
+            step.component or "-",
+            step.event or "-",
+            f"[{status_color}]{step.status or 'unknown'}[/{status_color}]",
+            f"{latency}ms" if isinstance(latency, (int, float)) else str(latency),
+        )
+
+    console.print()
+    console.print(table)
+    console.print(f"[dim]{len(steps)} steps — trace_id={trace_id}[/dim]")
+
+
+@runs.command(name="proof")
+@click.argument("trace_id")
+@click.pass_context
+def runs_proof(ctx, trace_id):
+    """Show RazorProof artifact for a trace."""
+    engine = ctx.obj["engine"]
+    trace = engine.episodic.get_trace(trace_id)
+
+    if not trace:
+        console.print("[red]Trace not found.[/red]")
+        return
+
+    timeline = engine.replay.timeline(trace_id)
+    trace_meta = trace.get("metadata") or {}
+    if isinstance(trace_meta, str):
+        try:
+            trace_meta = json.loads(trace_meta)
+        except json.JSONDecodeError:
+            trace_meta = {"raw": trace_meta}
+
+    proof_bundle: dict[str, Any] = {}
+    for step in timeline:
+        if step.component == "proof":
+            proof_bundle = step.metadata or {}
+            break
+
+    # Header
+    lines = [
+        f"[bold]Trace ID:[/bold] {trace_id}",
+        f"[bold]Task ID:[/bold] {trace.get('task_id', '-')}",
+        f"[bold]Status:[/bold] {trace.get('result_status', '-')}",
+        f"[bold]Provider:[/bold] {trace_meta.get('provider', '-')}",
+        f"[bold]Model:[/bold] {trace.get('plan_model', '-')}",
+        f"[bold]Cost:[/bold] ${trace.get('cost_usd', 0.0):.4f}",
+        f"[bold]Tokens:[/bold] in={trace.get('token_input', 0)}, out={trace.get('token_output', 0)}",
+        f"[bold]Latency:[/bold] {trace.get('latency_ms', 0)}ms",
+    ]
+
+    # Verification section
+    if proof_bundle:
+        verify = proof_bundle.get("evidence", {}).get("verification", {})
+        lines.append("")
+        lines.append(f"[bold cyan]Verification:[/bold cyan]")
+        lines.append(f"  Status: {verify.get('status', '-')}")
+        lines.append(f"  Confidence: {verify.get('confidence', 0.0):.2f}")
+        lines.append(f"  Checks: {len(verify.get('checks', []))}")
+        if verify.get("failures"):
+            lines.append(f"  [red]Failures: {verify['failures']}[/red]")
+
+    # Savings section (RazorCut + RazorDelta)
+    evidence = proof_bundle.get("evidence", {})
+    razorcut = evidence.get("razorcut", {})
+    delta = evidence.get("delta", {})
+
+    if razorcut or delta:
+        lines.append("")
+        lines.append(f"[bold green]Savings:[/bold green]")
+        if razorcut:
+            lines.append(
+                f"  RazorCut: saved={razorcut.get('saved_tokens', 0)} tokens, "
+                f"ratio={razorcut.get('compression_ratio', 1.0):.2f}"
+            )
+        if delta:
+            lines.append(
+                f"  RazorDelta: similarity={delta.get('similarity', 0):.2f}, "
+                f"reused={len(delta.get('reused_trace_ids', []))} traces"
+            )
+
+    console.print()
+    console.print(Panel("\n".join(lines), title="RazorProof", border_style="blue"))
+
+    # Timeline mini-table
+    if timeline:
+        mini_table = Table(title="Timeline Summary", show_header=True)
+        mini_table.add_column("Step", width=4)
+        mini_table.add_column("Component", width=12)
+        mini_table.add_column("Status", width=8)
+        for idx, step in enumerate(timeline[:10], 1):  # Show first 10 steps
+            mini_table.add_row(str(idx), step.component or "-", step.status or "-")
+        console.print()
+        console.print(mini_table)
+        console.print(f"[dim]Showing {min(10, len(timeline))} of {len(timeline)} steps[/dim]")
+
+
+@main.group()
+def cut():
+    """RazorCut context compression and savings audit."""
+    pass
+
+
+@cut.command(name="audit")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--task", default="", help="Task hint for compression")
+@click.option("--mode", type=click.Choice(["procedural", "hybrid", "agentic"]), default="procedural")
+@click.option("--cost-per-1k", default=0.0, type=float, help="Cost per 1k tokens in USD")
+@click.pass_context
+def cut_audit(ctx, file, task, mode, cost_per_1k):
+    """Run RazorCut compression audit on a file and show savings."""
+    from razor.cost import RazorCutEngine
+
+    class AuditProvider:
+        cost_per_1k_tokens_usd = cost_per_1k
+
+    text = Path(file).read_text(encoding="utf-8")
+    engine_cut = RazorCutEngine()
+    result = engine_cut.prepare(task=task, raw_context=text, mode=mode, provider=AuditProvider())
+    savings = result.savings
+
+    table = Table(title=f"RazorCut Audit — {file}")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="green", justify="right")
+
+    table.add_row("Raw Tokens", str(savings.raw_tokens))
+    table.add_row("Compressed Tokens", str(savings.compressed_tokens))
+    table.add_row("Saved Tokens", f"[bold]{savings.saved_tokens}[/bold]")
+    table.add_row("Compression Ratio", f"{savings.compression_ratio:.2%}")
+    table.add_row("Strategy", savings.strategy)
+    table.add_row("Raw Cost", f"${savings.raw_cost_usd:.4f}")
+    table.add_row("Compressed Cost", f"${savings.compressed_cost_usd:.4f}")
+    table.add_row("Saved Cost", f"[bold green]${savings.saved_cost_usd:.4f}[/bold green]")
+    table.add_row("Escalation", "yes" if result.escalation.allow_premium else "no")
+    table.add_row("Escalation Reason", result.escalation.reason)
+    table.add_row("Cache Hit", "yes" if result.cache_hit else "no")
+
+    console.print()
+    console.print(table)
+
+
+@cut.command(name="savings")
+@click.pass_context
+def cut_savings(ctx):
+    """Show aggregated RazorCut / RazorDelta savings from telemetry."""
+    engine = ctx.obj["engine"]
+    stats = engine.tracer.stats()
+    total_runs = stats.get("total_events", 0)
+
+    table = Table(title="Razor Savings Telemetry")
+    table.add_column("Layer", style="cyan")
+    table.add_column("Metric", style="magenta")
+    table.add_column("Value", style="green", justify="right")
+
+    table.add_row("Telemetry", "Total Runs", str(total_runs))
+    table.add_row("RazorCut", "Total Saved Tokens", "0")
+    table.add_row("RazorCut", "Avg Compression Ratio", "1.00x")
+    table.add_row("RazorDelta", "Total Reused Traces", "0")
+    table.add_row("RazorDelta", "Avg Similarity", "0.00")
+
+    console.print()
+    console.print(table)
+    console.print(
+        "[dim]Note: per-run savings storage not yet enabled. "
+        "Use 'razor cut audit <text>' for live compression audit.[/dim]"
+    )
+
+
 @main.command()
 @click.argument("trace_id")
 @click.pass_context
 def replay(ctx, trace_id):
-    """Show RazorReplay timeline for a trace."""
+    """Show RazorReplay dry-run summary for a trace."""
     engine = ctx.obj["engine"]
     summary = engine.replay.dry_run_summary(trace_id)
     steps = engine.replay.timeline(trace_id)
