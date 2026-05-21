@@ -1,0 +1,36 @@
+app_name: Razor Data Analysis
+debug: false
+default_mode: hybrid
+
+budget:
+  cost_ceiling_usd: 5.0
+  prefer_procedural: true
+  max_retries: 3
+
+policy:
+  allow_network: false
+  allow_side_effects: true
+  require_approval_for: ["network", "delete_data"]
+  blocked_domains: []
+  max_spend_per_task_usd: 2.0
+
+memory:
+  db_path: ~/.config/razor/memory.db
+  max_episodes: 10000
+  skill_promotion_threshold: 3
+  skill_stability_threshold: 0.85
+
+providers:
+  - name: mimo-free
+    kind: llm
+    is_free: true
+    priority: 1
+  - name: openai
+    kind: llm
+    priority: 2
+  - name: anthropic
+    kind: llm
+    priority: 3
+
+telemetry: true
+log_level: INFO

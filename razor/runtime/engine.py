@@ -237,15 +237,35 @@ class ExecutionEngine:
             )
 
         # --- Telemetry ---
-        self.telemetry.record_task(
-            mode=result.mode_used,
-            tokens_in=result.token_usage.get("input", 0),
-            tokens_out=result.token_usage.get("output", 0),
-            cost_usd=result.cost_estimate_usd,
-            tokens_saved=result.saved_tokens_estimate,
-            cost_saved_usd=result.saved_cost_estimate_usd,
-            delta_reuse=int((result.delta_report or {}).get("reused_trace_ids", []) and len((result.delta_report or {}).get("reused_trace_ids", [])) or 0),
-        )
+        if result.status in ("completed", "partial"):
+            self.telemetry.record_run({
+                "mode": result.mode_used,
+                "provider": result.provider_used or "procedural",
+                "task": envelope.user_input[:60],
+                "task_type": self.bench.task_type(envelope.user_input),
+                "status": result.status,
+                "tokens_in": result.token_usage.get("input", 0),
+                "tokens_out": result.token_usage.get("output", 0),
+                "cost_usd": result.cost_estimate_usd,
+                "tokens_saved": result.saved_tokens_estimate,
+                "cost_saved_usd": result.saved_cost_estimate_usd,
+                "delta_reuse": int((result.delta_report or {}).get("reused_trace_ids", []) and len((result.delta_report or {}).get("reused_trace_ids", [])) or 0),
+                "latency_ms": result.latency_ms,
+            })
+        else:
+            self.telemetry.record_task(
+                mode=result.mode_used,
+                tokens_in=result.token_usage.get("input", 0),
+                tokens_out=result.token_usage.get("output", 0),
+                cost_usd=result.cost_estimate_usd,
+                tokens_saved=result.saved_tokens_estimate,
+                cost_saved_usd=result.saved_cost_estimate_usd,
+                delta_reuse=int((result.delta_report or {}).get("reused_trace_ids", []) and len((result.delta_report or {}).get("reused_trace_ids", [])) or 0),
+                provider=result.provider_used or "procedural",
+                task_type=self.bench.task_type(envelope.user_input),
+                status=result.status,
+                latency_ms=result.latency_ms,
+            )
 
         # --- Reflection / Crystallization ---
         self._reflect(envelope, plan, result)

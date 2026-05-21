@@ -646,10 +646,10 @@ def insights(ctx, period, fmt):
 
     def _table(title, rows, cols):
         t = Table(title=title)
-        for c, style in cols:
-            t.add_column(c, style=style)
+        for label, _key, style in cols:
+            t.add_column(label, style=style)
         for row in rows:
-            t.add_row(*[str(row.get(k, "")) for k, _ in cols])
+            t.add_row(*[str(row.get(key, "")) for _label, key, _style in cols])
         console.print(t)
 
     # Provider breakdown
@@ -659,12 +659,12 @@ def insights(ctx, period, fmt):
             "Breakdown by Provider",
             [{"name": k, **v} for k, v in prov.items()],
             [
-                ("Provider", "cyan"),
-                ("Runs", "yellow"),
-                ("Tokens", "white"),
-                ("Tokens Saved", "green"),
-                ("Cost USD", "red"),
-                ("Cost Saved USD", "green"),
+                ("Provider", "name", "cyan"),
+                ("Runs", "runs", "yellow"),
+                ("Tokens", "tokens", "white"),
+                ("Tokens Saved", "tokens_saved", "green"),
+                ("Cost USD", "cost_usd", "red"),
+                ("Cost Saved USD", "cost_saved_usd", "green"),
             ],
         )
 
@@ -675,12 +675,12 @@ def insights(ctx, period, fmt):
             "Breakdown by Mode",
             [{"name": k, **v} for k, v in mode.items()],
             [
-                ("Mode", "magenta"),
-                ("Runs", "yellow"),
-                ("Tokens", "white"),
-                ("Tokens Saved", "green"),
-                ("Cost USD", "red"),
-                ("Cost Saved USD", "green"),
+                ("Mode", "name", "magenta"),
+                ("Runs", "runs", "yellow"),
+                ("Tokens", "tokens", "white"),
+                ("Tokens Saved", "tokens_saved", "green"),
+                ("Cost USD", "cost_usd", "red"),
+                ("Cost Saved USD", "cost_saved_usd", "green"),
             ],
         )
 
@@ -691,12 +691,12 @@ def insights(ctx, period, fmt):
             "Top Tasks by Savings",
             top,
             [
-                ("Task", "cyan"),
-                ("Runs", "yellow"),
-                ("Tokens", "white"),
-                ("Tokens Saved", "green"),
-                ("Cost USD", "red"),
-                ("Cost Saved USD", "green"),
+                ("Task", "task", "cyan"),
+                ("Runs", "runs", "yellow"),
+                ("Tokens", "tokens", "white"),
+                ("Tokens Saved", "tokens_saved", "green"),
+                ("Cost USD", "cost_usd", "red"),
+                ("Cost Saved USD", "cost_saved_usd", "green"),
             ],
         )
 
