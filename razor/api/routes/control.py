@@ -75,7 +75,6 @@ def get_providers(_: None = Depends(require_token)) -> dict[str, Any]:
     """Return registered provider catalog with ranking signals."""
     registry = engine.provider_registry
     providers = registry.list()
-    bench = engine.bench
     items = []
     for p in providers:
         items.append({
