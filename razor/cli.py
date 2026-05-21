@@ -288,6 +288,25 @@ def bench(ctx, task_type):
             console.print(Panel("\n".join(summary), title="Top Provider by Task", border_style="green"))
 
 
+@main.command()
+@click.pass_context
+def savings(ctx):
+    """Show aggregated RazorCut / RazorDelta savings."""
+    engine = ctx.obj["engine"]
+    metrics = engine.telemetry.get()
+
+    body = (
+        f"[bold]Total Runs:[/bold] {metrics['tasks_total']}\n"
+        f"[bold]Tokens:[/bold] in={metrics['tokens_input_total']}, out={metrics['tokens_output_total']}, saved={metrics['tokens_saved_total']}\n"
+        f"[bold]Cost:[/bold] ${metrics['cost_usd_total']:.4f} total, ${metrics['cost_saved_usd_total']:.4f} saved\n"
+        f"[bold]Delta Reuse:[/bold] {metrics['delta_reuse_total']} traces\n"
+        f"[bold]Mode Breakdown:[/bold] procedural={metrics['tasks_procedural']}, hybrid={metrics['tasks_hybrid']}, agentic={metrics['tasks_agentic']}\n"
+        f"[bold]Policy Denials:[/bold] {metrics['policy_denials']}\n"
+        f"[bold]Skills Promoted:[/bold] {metrics['skills_promoted']}"
+    )
+    console.print()
+    console.print(Panel(body, title="Razor Savings", border_style="green"))
+
 
 @main.group()
 def runs():

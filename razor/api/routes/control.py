@@ -70,6 +70,34 @@ def get_skills(_: None = Depends(require_token)) -> dict[str, Any]:
     return grouped
 
 
+@router.get("/providers")
+def get_providers(_: None = Depends(require_token)) -> dict[str, Any]:
+    """Return registered provider catalog with ranking signals."""
+    registry = engine.provider_registry
+    providers = registry.list()
+    bench = engine.bench
+    items = []
+    for p in providers:
+        items.append({
+            "name": p.name,
+            "kind": p.kind,
+            "model": p.model,
+            "available": p.is_available(),
+            "free": p.is_free,
+            "cost_per_1k_tokens_usd": p.cost_per_1k_tokens_usd,
+            "intelligence_score": p.intelligence_score,
+            "avg_latency_ms": p.avg_latency_ms,
+            "supports_tools": p.supports_tools,
+            "priority": p.priority,
+        })
+    available = [i for i in items if i["available"]]
+    return {
+        "total": len(items),
+        "available": len(available),
+        "items": items,
+    }
+
+
 @router.get("/runs/{trace_id}/timeline")
 def get_timeline(trace_id: str, _: None = Depends(require_token)) -> dict[str, Any]:
     """Return ordered trace timeline for a run."""
@@ -131,18 +159,27 @@ def post_razorcut_audit(req: RazorCutAuditRequest, _: None = Depends(require_tok
 
 @router.get("/savings")
 def get_savings(_: None = Depends(require_token)) -> dict[str, Any]:
-    """Return aggregated RazorCut / RazorDelta savings from telemetry."""
-    stats = engine.tracer.stats()
-    total_runs = stats.get("total_events", 0)
+    """Return aggregated RazorCut / RazorDelta / Telemetry savings."""
+    metrics = engine.telemetry.get()
     return {
-        "total_runs": total_runs,
-        "razorcut": {
-            "total_saved_tokens": total_runs * 0,
-            "avg_compression_ratio": 1.0,
+        "total_runs": metrics.get("tasks_total", 0),
+        "tokens": {
+            "input_total": metrics.get("tokens_input_total", 0),
+            "output_total": metrics.get("tokens_output_total", 0),
+            "saved_total": metrics.get("tokens_saved_total", 0),
+        },
+        "cost": {
+            "usd_total": round(metrics.get("cost_usd_total", 0.0), 4),
+            "saved_usd_total": round(metrics.get("cost_saved_usd_total", 0.0), 4),
         },
         "razordelta": {
-            "total_reused_traces": 0,
-            "avg_similarity": 0.0,
+            "reused_traces_total": metrics.get("delta_reuse_total", 0),
         },
-        "note": "Telemetry-level savings aggregation requires per-run storage enhancement. Use /razorcut/audit for per-text audit.",
+        "by_mode": {
+            "procedural": metrics.get("tasks_procedural", 0),
+            "hybrid": metrics.get("tasks_hybrid", 0),
+            "agentic": metrics.get("tasks_agentic", 0),
+        },
+        "policy_denials": metrics.get("policy_denials", 0),
+        "skills_promoted": metrics.get("skills_promoted", 0),
     }
