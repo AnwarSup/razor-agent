@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import sys
 import json
+import html
+import shutil
 from pathlib import Path
+from importlib import resources
 from typing import Any
 
 import click
@@ -22,6 +25,40 @@ from razor.security.secrets import secret_path, read_secret, delete_secret, mask
 from razor.providers.factory import ProviderFactory
 
 console = Console()
+
+TEMPLATE_NAMES = ("web-scraper", "code-reviewer", "data-analysis", "content-gen", "blank")
+
+
+def _template_root(name: str) -> Path:
+    return resources.files("razor.templates").joinpath(name)
+
+
+def _list_templates() -> list[str]:
+    root = resources.files("razor.templates")
+    return sorted(
+        entry.name for entry in root.iterdir() if entry.is_dir() and entry.name in TEMPLATE_NAMES
+    )
+
+
+def _copy_template_tree(template_name: str, project_dir: Path) -> None:
+    src = _template_root(template_name)
+    if not src.is_dir():
+        raise click.ClickException(f"Template '{template_name}' not found")
+
+    for entry in src.rglob("*"):
+        rel = entry.relative_to(src)
+        target = project_dir / rel
+        if entry.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with resources.as_file(entry) as source_path:
+            shutil.copyfile(source_path, target)
+
+
+def _materialize_init_project(project_dir: Path, template_name: str) -> None:
+    project_dir.mkdir(parents=True, exist_ok=False)
+    _copy_template_tree(template_name, project_dir)
 
 
 @click.group(invoke_without_command=True)
@@ -188,9 +225,15 @@ def providers(ctx):
     console.print(f"\n[bold]{len(available)}/{len(registry.list())} providers available[/bold]")
 
 
-@main.command()
+@main.group()
+def skills():
+    """Procedural skills commands."""
+    pass
+
+
+@skills.command(name="list")
 @click.pass_context
-def skills(ctx):
+def skills_list(ctx):
     """List procedural skills grouped by status."""
     engine = ctx.obj["engine"]
     registry = engine.skill_registry
@@ -226,6 +269,260 @@ def skills(ctx):
         console.print(table)
 
     console.print(f"\n[bold]{total} total skills[/bold]")
+
+
+_SORT_CHOICES = ["stability_score", "success_count", "usage_count", "rating", "created_at", "total_saved_tokens", "total_saved_cost_usd"]
+
+
+@skills.command(name="gallery")
+@click.option("--sort", default="stability_score", type=click.Choice(_SORT_CHOICES), help="Sort field")
+@click.option("--order", default="desc", type=click.Choice(["asc", "desc"]), help="Sort order")
+@click.option("--status", default=None, type=click.Choice(["active", "candidate", "degraded", "failed"]), help="Filter by status")
+@click.option("--tag", default=None, help="Filter by tag")
+@click.option("--author", default=None, help="Filter by author")
+@click.option("--min-rating", default=None, type=float, help="Minimum rating")
+@click.option("--json", "as_json", is_flag=True, help="Output raw JSON")
+@click.pass_context
+def skills_gallery(ctx, sort, order, status, tag, author, min_rating, as_json):
+    """Enriched skill gallery with sort/filter."""
+    engine = ctx.obj["engine"]
+    registry = engine.skill_registry
+
+    items = registry.list_all(status=status)
+    filtered = []
+    for sk in items:
+        if tag and tag not in sk.get("tags", []):
+            continue
+        if author and sk.get("author") != author:
+            continue
+        if min_rating is not None and (sk.get("rating", 0.0) or 0.0) < min_rating:
+            continue
+        filtered.append(sk)
+
+    reverse = order == "desc"
+
+    def _sort_val(sk):
+        v = sk.get(sort, 0)
+        return v if isinstance(v, (int, float)) else (v or "" if not reverse else "~~~")
+    filtered.sort(key=_sort_val, reverse=reverse)
+
+    if as_json:
+        import sys
+        sys.stdout.write(json.dumps({"count": len(filtered), "items": filtered}, indent=2) + "\n")
+        return
+
+    table = Table(title=f"Skill Gallery ({len(filtered)})")
+    table.add_column("ID", style="dim", width=20)
+    table.add_column("Title", style="cyan", width=30)
+    table.add_column("Status", style="magenta", width=10)
+    table.add_column("Stability", style="green", justify="right")
+    table.add_column("Uses", style="yellow", justify="right")
+    table.add_column("Tokens Saved", style="blue", justify="right")
+    table.add_column("Cost Saved", style="red", justify="right")
+    table.add_column("Rating", style="white", justify="right")
+    table.add_column("Tags", style="dim", width=20)
+    for sk in filtered:
+        tags_str = ", ".join(sk.get("tags", [])) if sk.get("tags") else "-"
+        table.add_row(
+            (sk.get("skill_id") or "")[:20],
+            (sk.get("title") or "")[:30],
+            (sk.get("status") or "-")[:10],
+            f"{sk.get('stability_score', 0.0):.2f}",
+            str(sk.get("usage_count", 0)),
+            f"{sk.get('total_saved_tokens', 0):,}",
+            f"${sk.get('total_saved_cost_usd', 0.0):.4f}",
+            f"{sk.get('rating', 0.0):.1f}" if sk.get("rating") else "-",
+            tags_str[:20],
+        )
+    console.print()
+    console.print(table)
+    console.print(f"[dim]Sorted by {sort} ({order})[/dim]")
+
+
+@main.command()
+@click.option("--output", "-o", required=True, type=click.Path(), help="Output HTML file path")
+@click.pass_context
+def export_gallery(ctx, output):
+    """Export skill gallery as dark static HTML with Chart.js."""
+    engine = ctx.obj["engine"]
+    registry = engine.skill_registry
+    all_skills = registry.list_all()
+
+    skills_data = []
+    for sk in all_skills:
+        skills_data.append({
+            "skill_id": sk.get("skill_id", ""),
+            "title": html.escape(sk.get("title") or ""),
+            "description": html.escape(sk.get("description") or ""),
+            "status": sk.get("status", "candidate"),
+            "stability_score": sk.get("stability_score", 0.0),
+            "success_count": sk.get("success_count", 0),
+            "failure_count": sk.get("failure_count", 0),
+            "usage_count": sk.get("usage_count", 0),
+            "total_tokens_saved": sk.get("total_saved_tokens", 0),
+            "total_cost_saved_usd": sk.get("total_saved_cost_usd", 0.0),
+            "rating": sk.get("rating", 0.0),
+            "author": html.escape(sk.get("author") or "system"),
+            "tags": [html.escape(t) for t in (sk.get("tags") or [])],
+            "created_at": sk.get("created_at") or "",
+            "last_used": sk.get("last_used") or "",
+        })
+
+    status_counts = {"active": 0, "candidate": 0, "degraded": 0, "failed": 0}
+    for sk in all_skills:
+        st = sk.get("status", "candidate")
+        if st in status_counts:
+            status_counts[st] += 1
+
+    skills_json = json.dumps(skills_data)
+    total_tokens = sum(s.get("total_tokens_saved", 0) for s in skills_data)
+    total_cost = sum(s.get("total_cost_saved_usd", 0.0) for s in skills_data)
+    total_uses = sum(s.get("usage_count", 0) for s in skills_data)
+
+    html_content = f"""<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Razor Skill Gallery</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {{
+    --bg: #0d1117; --card-bg: #161b22; --border: #30363d; --text: #e6edf3;
+    --accent: #58a6ff; --green: #3fb950; --yellow: #d29922; --red: #f85149;
+    --purple: #bc8cff; --muted: #8b949e;
+  }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); padding: 2rem; }}
+  h1 {{ font-size: 1.75rem; margin-bottom: 0.25rem; color: var(--accent); }}
+  .subtitle {{ color: var(--muted); margin-bottom: 2rem; }}
+  .stats-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 1rem; margin-bottom: 2rem; }}
+  .stat-card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem; text-align: center; }}
+  .stat-val {{ font-size: 1.75rem; font-weight: 700; color: var(--accent); }}
+  .stat-label {{ font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }}
+  .charts {{ display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }}
+  .chart-card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem; }}
+  .chart-card h3 {{ font-size: 0.9rem; color: var(--muted); margin-bottom: 0.75rem; }}
+  .skills-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }}
+  .skill-card {{ background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem; transition: border-color 0.2s; }}
+  .skill-card:hover {{ border-color: var(--accent); }}
+  .skill-header {{ display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem; }}
+  .skill-title {{ font-weight: 600; color: var(--text); font-size: 1rem; }}
+  .skill-id {{ font-size: 0.7rem; color: var(--muted); font-family: monospace; margin-top: 0.25rem; }}
+  .skill-status {{ font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 12px; font-weight: 600; }}
+  .skill-status.active {{ background: rgba(63,185,80,0.15); color: var(--green); }}
+  .skill-status.candidate {{ background: rgba(210,153,34,0.15); color: var(--yellow); }}
+  .skill-status.degraded {{ background: rgba(248,81,73,0.15); color: var(--red); }}
+  .skill-status.failed {{ background: rgba(188,140,255,0.15); color: var(--purple); }}
+  .skill-desc {{ font-size: 0.85rem; color: var(--muted); margin: 0.5rem 0; line-height: 1.4; }}
+  .skill-meta {{ display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }}
+  .skill-badge {{ background: rgba(88,166,255,0.1); border: 1px solid rgba(88,166,255,0.3);
+    color: var(--accent); font-size: 0.7rem; padding: 0.15rem 0.5rem; border-radius: 12px; }}
+  .skill-stats {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-top: 0.75rem; }}
+  .skill-stat {{ text-align: center; }}
+  .skill-stat-val {{ font-size: 0.95rem; font-weight: 600; }}
+  .skill-stat-lbl {{ font-size: 0.65rem; color: var(--muted); }}
+  @media (max-width: 768px) {{ .charts {{ grid-template-columns: 1fr; }} }}
+</style>
+</head>
+<body>
+<h1>Razor Skill Gallery</h1>
+<p class="subtitle">{len(all_skills)} skills — generated by Razor Agent</p>
+
+<div class="stats-grid">
+  <div class="stat-card"><div class="stat-val">{len(all_skills)}</div><div class="stat-label">Total Skills</div></div>
+  <div class="stat-card"><div class="stat-val" style="color:var(--green)">{status_counts["active"]}</div><div class="stat-label">Active</div></div>
+  <div class="stat-card"><div class="stat-val" style="color:var(--yellow)">{status_counts["candidate"]}</div><div class="stat-label">Candidates</div></div>
+  <div class="stat-card"><div class="stat-val" style="color:var(--red)">{status_counts["degraded"] + status_counts["failed"]}</div><div class="stat-label">Degraded/Failed</div></div>
+  <div class="stat-card"><div class="stat-val">{total_uses:,}</div><div class="stat-label">Total Uses</div></div>
+  <div class="stat-card"><div class="stat-val" style="color:var(--green)">{total_tokens:,}</div><div class="stat-label">Tokens Saved</div></div>
+  <div class="stat-card"><div class="stat-val" style="color:var(--green)">${total_cost:.4f}</div><div class="stat-label">Cost Saved</div></div>
+</div>
+
+<div class="charts">
+  <div class="chart-card"><h3>Skills by Status</h3><canvas id="statusChart"></canvas></div>
+  <div class="chart-card"><h3>Top 10 by Usage Count</h3><canvas id="usageChart"></canvas></div>
+</div>
+
+<div class="skills-grid">
+"""
+    for sk in skills_data:
+        tags_html = "".join(f'<span class="skill-badge">{t}</span>' for t in sk["tags"])
+        stability = sk["stability_score"]
+        stability_color = "var(--green)" if stability >= 0.7 else ("var(--yellow)" if stability >= 0.4 else "var(--red)")
+        html_content += f"""
+  <div class="skill-card">
+    <div class="skill-header">
+      <div>
+        <div class="skill-title">{sk["title"]}</div>
+        <div class="skill-id">{sk["skill_id"][:20]}</div>
+      </div>
+      <span class="skill-status {sk['status']}">{sk['status']}</span>
+    </div>
+    <div class="skill-desc">{sk["description"] or "No description"}</div>
+    <div class="skill-meta">{tags_html}</div>
+    <div class="skill-stats">
+      <div class="skill-stat">
+        <div class="skill-stat-val" style="color:{stability_color}">{stability:.2f}</div>
+        <div class="skill-stat-lbl">Stability</div>
+      </div>
+      <div class="skill-stat">
+        <div class="skill-stat-val">{sk["usage_count"]}</div>
+        <div class="skill-stat-lbl">Uses</div>
+      </div>
+      <div class="skill-stat">
+        <div class="skill-stat-val">{sk["rating"]:.1f}</div>
+        <div class="skill-stat-lbl">Rating</div>
+      </div>
+    </div>
+  </div>
+"""
+
+    html_content += f"""
+</div>
+
+<script>
+const skillsData = {skills_json};
+
+new Chart(document.getElementById('statusChart'), {{
+  type: 'doughnut',
+  data: {{
+    labels: ['Active', 'Candidate', 'Degraded', 'Failed'],
+    datasets: [{{
+      data: [{status_counts['active']}, {status_counts['candidate']}, {status_counts['degraded']}, {status_counts['failed']}],
+      backgroundColor: ['#3fb950','#d29922','#f85149','#bc8cff'],
+      borderWidth: 0,
+    }}]
+  }},
+  options: {{ responsive: true, plugins: {{ legend: {{ position: 'bottom', labels: {{ color: '#8b949e', font: {{ size: 12 }} }} }} }} }}
+}});
+
+const top10 = [...skillsData].sort((a,b) => (b.usage_count||0) - (a.usage_count||0)).slice(0, 10);
+new Chart(document.getElementById('usageChart'), {{
+  type: 'bar',
+  data: {{
+    labels: top10.map(s => s.title.substring(0, 20)),
+    datasets: [{{
+      label: 'Usage Count',
+      data: top10.map(s => s.usage_count||0),
+      backgroundColor: '#58a6ff',
+    }}]
+  }},
+  options: {{ responsive: true, indexAxis: 'y', plugins: {{ legend: {{ display: false }} }}, scales: {{ x: {{ ticks: {{ color: '#8b949e' }}, grid: {{ color: '#30363d' }} }}, y: {{ ticks: {{ color: '#e6edf3', font: {{ size: 11 }} }}, grid: {{ display: false }} }} }}
+}});
+</script>
+</body>
+</html>
+"""
+
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    Path(output).write_text(html_content, encoding="utf-8")
+    console.print(f"[green]Exported skill gallery to[/green] {output}")
 
 
 @main.command()
@@ -304,6 +601,104 @@ def savings(ctx):
     )
     console.print()
     console.print(Panel(body, title="Razor Savings", border_style="green"))
+
+
+@main.command()
+@click.option("--period", type=click.Choice(["all", "24h", "7d", "30d"]), default="all", show_default=True)
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.pass_context
+def insights(ctx, period, fmt):
+    """Show cost insights with breakdown by provider, mode, and top tasks."""
+    engine = ctx.obj["engine"]
+    data = engine.telemetry.insights(period=period)
+
+    if fmt == "json":
+        console.print(json.dumps(data, indent=2))
+        return
+
+    # Text / rich table output
+    summary = data["savings_summary"]
+    body = (
+        f"[bold]Period:[/bold] {data['period']}\n"
+        f"[bold]Total Runs:[/bold] {summary['total_runs']}\n"
+        f"[bold]Tokens:[/bold] in={summary['tokens_input_total']}, out={summary['tokens_output_total']}, saved={summary['tokens_saved_total']}\n"
+        f"[bold]Cost:[/bold] ${summary['cost_usd_total']:.4f} total, ${summary['cost_saved_usd_total']:.4f} saved\n"
+        f"[bold]Gross Cost (no savings):[/bold] ${summary['gross_cost_without_savings_usd']:.4f}\n"
+        f"[bold]Savings Rate:[/bold] {summary['savings_rate']:.2%}\n"
+    )
+    console.print()
+    console.print(Panel(body, title="Cost Insights", border_style="green"))
+
+    # Efficiency
+    eff = data["efficiency_metrics"]
+    eff_body = (
+        f"[bold]Avg Cost/Run:[/bold] ${eff['avg_cost_per_run_usd']:.4f}\n"
+        f"[bold]Avg Tokens/Run:[/bold] {eff['avg_tokens_per_run']:.0f}\n"
+        f"[bold]Cost/1K Tokens:[/bold] ${eff['cost_per_1k_tokens_usd']:.4f}\n"
+        f"[bold]Token Savings Rate:[/bold] {eff['token_savings_rate']:.2%}\n"
+        f"[bold]Successful Runs:[/bold] {eff['successful_runs']} | "
+        f"[bold]Failed:[/bold] {eff['failed_runs']} | "
+        f"[bold]Blocked:[/bold] {eff['blocked_runs']}\n"
+        f"[bold]Delta Reuse:[/bold] {eff['delta_reuse_total']}\n"
+        f"[bold]Avg Latency:[/bold] {eff['avg_latency_ms']:.0f}ms"
+    )
+    console.print(Panel(eff_body, title="Efficiency", border_style="blue"))
+
+    def _table(title, rows, cols):
+        t = Table(title=title)
+        for c, style in cols:
+            t.add_column(c, style=style)
+        for row in rows:
+            t.add_row(*[str(row.get(k, "")) for k, _ in cols])
+        console.print(t)
+
+    # Provider breakdown
+    prov = data["breakdown_by_provider"]
+    if prov:
+        _table(
+            "Breakdown by Provider",
+            [{"name": k, **v} for k, v in prov.items()],
+            [
+                ("Provider", "cyan"),
+                ("Runs", "yellow"),
+                ("Tokens", "white"),
+                ("Tokens Saved", "green"),
+                ("Cost USD", "red"),
+                ("Cost Saved USD", "green"),
+            ],
+        )
+
+    # Mode breakdown
+    mode = data["breakdown_by_mode"]
+    if mode:
+        _table(
+            "Breakdown by Mode",
+            [{"name": k, **v} for k, v in mode.items()],
+            [
+                ("Mode", "magenta"),
+                ("Runs", "yellow"),
+                ("Tokens", "white"),
+                ("Tokens Saved", "green"),
+                ("Cost USD", "red"),
+                ("Cost Saved USD", "green"),
+            ],
+        )
+
+    # Top tasks
+    top = data["top_tasks"]
+    if top:
+        _table(
+            "Top Tasks by Savings",
+            top,
+            [
+                ("Task", "cyan"),
+                ("Runs", "yellow"),
+                ("Tokens", "white"),
+                ("Tokens Saved", "green"),
+                ("Cost USD", "red"),
+                ("Cost Saved USD", "green"),
+            ],
+        )
 
 
 @main.group()
@@ -720,9 +1115,34 @@ def eval(ctx, cases_file):
 
 
 @main.command()
+@click.argument("project", required=False)
 @click.option("--path", "-p", default="~/.config/razor/config.yaml", help="Config file path")
-def init(path):
-    """Initialize Razor Agent with default config."""
+@click.option(
+    "--template",
+    type=click.Choice(TEMPLATE_NAMES, case_sensitive=False),
+    default="blank",
+    show_default=True,
+    help="Project template to copy when PROJECT provided",
+)
+@click.option("--list-templates", is_flag=True, help="List available project templates")
+def init(project, path, template, list_templates):
+    """Initialize Razor Agent config or quick-start project."""
+    if list_templates:
+        for name in _list_templates():
+            console.print(name)
+        return
+
+    if project:
+        project_dir = Path(project).expanduser()
+        if project_dir.exists():
+            raise click.ClickException(f"Project directory already exists: {project_dir}")
+
+        _materialize_init_project(project_dir, template.lower())
+        console.print(
+            f"[green]Project initialized from template '{template}' at[/green] {project_dir}"
+        )
+        return
+
     config_path = Path(path).expanduser()
     config_path.parent.mkdir(parents=True, exist_ok=True)
     cfg = RazorConfig.default()

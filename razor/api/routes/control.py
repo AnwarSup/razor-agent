@@ -70,6 +70,41 @@ def get_skills(_: None = Depends(require_token)) -> dict[str, Any]:
     return grouped
 
 
+@router.get("/skills/gallery")
+def get_skills_gallery(
+    sort: str = "stability_score",
+    order: str = "desc",
+    status: str | None = None,
+    tag: str | None = None,
+    author: str | None = None,
+    min_rating: float | None = None,
+    _: None = Depends(require_token),
+) -> dict[str, Any]:
+    """Return enriched skill gallery with sort/filter."""
+    items = engine.skill_registry.list_all(status=status)
+    filtered = []
+    for sk in items:
+        if tag and tag not in sk.get("tags", []):
+            continue
+        if author and sk.get("author") != author:
+            continue
+        if min_rating is not None and (sk.get("rating", 0.0) or 0.0) < min_rating:
+            continue
+        filtered.append(sk)
+    reverse = order == "desc"
+    key = sort if sort in {
+        "stability_score", "success_count", "failure_count", "usage_count",
+        "rating", "created_at", "last_used", "total_saved_tokens", "total_saved_cost_usd",
+    } else "stability_score"
+    def _sort_val(sk: dict[str, Any]):
+        v = sk.get(key)
+        if isinstance(v, (int, float)):
+            return v
+        return v or ("" if not reverse else "~~~")
+    filtered.sort(key=_sort_val, reverse=reverse)
+    return {"count": len(filtered), "items": filtered}
+
+
 @router.get("/providers")
 def get_providers(_: None = Depends(require_token)) -> dict[str, Any]:
     """Return registered provider catalog with ranking signals."""
@@ -154,6 +189,14 @@ def post_razorcut_audit(req: RazorCutAuditRequest, _: None = Depends(require_tok
         "cache_hit": result.cache_hit,
         "cache_key": result.cache_key,
     }
+
+
+@router.get("/insights")
+def get_insights(period: str = "all", _: None = Depends(require_token)) -> dict[str, Any]:
+    """Return cost insight summary and breakdowns."""
+    if period not in {"all", "24h", "7d", "30d"}:
+        raise HTTPException(status_code=400, detail="period must be one of: all, 24h, 7d, 30d")
+    return engine.telemetry.insights(period=period)
 
 
 @router.get("/savings")

@@ -12,7 +12,7 @@ class SkillRegistry:
     """Registry for procedural skills with lifecycle management."""
 
     JSON_FIELDS = {
-        "parameter_schema", "required_tools", "required_secrets", "invalidation_rules", "steps", "tool_calls",
+        "parameter_schema", "required_tools", "required_secrets", "invalidation_rules", "steps", "tool_calls", "tags",
     }
 
     def __init__(self, db_path: str = "~/.config/razor/skills.db", tenant_id: str = "system"):
@@ -49,6 +49,11 @@ class SkillRegistry:
                     tool_calls TEXT,
                     total_saved_tokens INTEGER DEFAULT 0,
                     total_saved_cost_usd REAL DEFAULT 0,
+                    usage_count INTEGER DEFAULT 0,
+                    last_used TEXT,
+                    tags TEXT,
+                    author TEXT,
+                    rating REAL,
                     PRIMARY KEY (tenant_id, skill_id)
                 )
             """)
@@ -62,6 +67,11 @@ class SkillRegistry:
                 "total_saved_tokens": "INTEGER DEFAULT 0",
                 "total_saved_cost_usd": "REAL DEFAULT 0",
                 "heal_attempt_count": "INTEGER DEFAULT 0",
+                "usage_count": "INTEGER DEFAULT 0",
+                "last_used": "TEXT",
+                "tags": "TEXT",
+                "author": "TEXT",
+                "rating": "REAL",
             }.items():
                 if name not in cols:
                     conn.execute(f"ALTER TABLE skills ADD COLUMN {name} {ddl}")
@@ -78,8 +88,8 @@ class SkillRegistry:
                     required_secrets, dependency_fingerprint, stability_score,
                     success_count, failure_count, status, created_at, last_validated,
                     invalidation_rules, signature, steps, tool_calls,
-                    total_saved_tokens, total_saved_cost_usd)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    total_saved_tokens, total_saved_cost_usd, usage_count, last_used, tags, author, rating)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     skill_id, tenant_id, is_global,
                     metadata.get("title"), metadata.get("description"),
@@ -91,7 +101,11 @@ class SkillRegistry:
                     metadata.get("status", "candidate"), metadata.get("created_at"), metadata.get("last_validated"),
                     json.dumps(metadata.get("invalidation_rules", {})), metadata.get("signature"),
                     json.dumps(metadata.get("steps", [])), json.dumps(metadata.get("tool_calls", [])),
-                    metadata.get("total_saved_tokens", 0), metadata.get("total_saved_cost_usd", 0.0),
+                    metadata.get("total_saved_tokens", metadata.get("total_tokens_saved", 0)),
+                    metadata.get("total_saved_cost_usd", metadata.get("total_cost_saved_usd", 0.0)),
+                    metadata.get("usage_count", 0), metadata.get("last_used"),
+                    json.dumps(metadata.get("tags", [])), metadata.get("author", "system"),
+                    metadata.get("rating", 0.0),
                 ),
             )
 
