@@ -1,0 +1,25 @@
+"""Execution state machine for Razor Agent tasks."""
+
+from enum import StrEnum
+
+
+class ExecutionState(StrEnum):
+    """Lifecycle states for a task execution."""
+
+    RECEIVED = "RECEIVED"
+    NORMALIZED = "NORMALIZED"
+    RETRIEVED = "RETRIEVED"
+    PLANNED = "PLANNED"
+    POLICY_CHECKED = "POLICY_CHECKED"
+    BLOCKED = "BLOCKED"
+    RUNNING_PROCEDURAL = "RUNNING_PROCEDURAL"
+    RUNNING_AGENTIC = "RUNNING_AGENTIC"
+    RUNNING_HYBRID = "RUNNING_HYBRID"
+    WAITING_SUBTASK = "WAITING_SUBTASK"
+    VERIFYING = "VERIFYING"
+    REFLECTING = "REFLECTING"
+    CRYSTALLIZING = "CRYSTALLIZING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    PARTIAL = "PARTIAL"
+    ROLLED_BACK = "ROLLED_BACK"

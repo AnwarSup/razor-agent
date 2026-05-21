@@ -1,0 +1,34 @@
+# secrets
+.env
+.env.*
+credentials/
+secrets/
+private/
+*.pem
+*.key
+id_*
+*.p12
+*.pfx
+*token*
+*cookies*
+
+# runtime state
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+.cache/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# env/build
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,147 @@
+"""Task planning and routing decisions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+
+@dataclass
+class TaskEnvelope:
+    """Canonical task object passed through the system."""
+
+    user_input: str
+    source: str = "manual"
+    task_id: str = field(default_factory=lambda: str(uuid4()))
+    trace_id: str = field(default_factory=lambda: str(uuid4()))
+    submitted_at: str = field(default_factory=lambda: __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+    attachments: list[dict] = field(default_factory=list)
+    context_refs: list[str] = field(default_factory=list)
+    constraints: dict[str, Any] = field(default_factory=dict)
+    budget: dict[str, Any] = field(default_factory=dict)
+    risk_profile: str = "default"
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ExecutionPlan:
+    """Planner output describing the chosen execution strategy."""
+
+    mode: str  # procedural | hybrid | agentic
+    selected_model: str = "free"
+    plan_id: str = field(default_factory=lambda: str(uuid4()))
+    selected_assets: list[str] = field(default_factory=list)
+    needs_decomposition: bool = False
+    subtasks: list[dict] = field(default_factory=list)
+    tool_chain: list[str] = field(default_factory=list)
+    policy_profile: str = "default"
+    budget_profile: dict[str, Any] = field(default_factory=dict)
+    verification_profile: str = "default"
+    fallback_plan: dict[str, Any] | None = None
+    reasoning_summary: str = ""
+    estimated_cost_usd: float = 0.0
+    estimated_tokens: int = 0
+
+
+class ExecutionPlanner:
+    """Plans execution strategy based on task complexity and available assets."""
+
+    def __init__(self, memory_store=None, config=None):
+        self.memory = memory_store
+        self.config = config
+
+    def plan(self, envelope: TaskEnvelope, retrieval_context: dict | None = None) -> ExecutionPlan:
+        """Generate execution plan for a task."""
+        # Sanitize and limit input
+        raw_input = envelope.user_input
+        if len(raw_input) > 10000:
+            raw_input = raw_input[:10000] + "... [truncated]"
+        envelope.user_input = raw_input.strip()
+
+        retrieval_context = retrieval_context or {}
+
+        # Check for exact procedural skill match
+        skills = retrieval_context.get("procedural_candidates", [])
+        if skills and skills[0].get("status", "active") == "active" and self._skill_confidence(skills[0]) > 0.9:
+            skill_id = skills[0].get("id") or skills[0].get("skill_id")
+            return ExecutionPlan(
+                mode="procedural",
+                selected_model="none",
+                selected_assets=[skill_id],
+                reasoning_summary=f"Direct procedural execution via skill {skill_id}",
+                estimated_cost_usd=0.0,
+                estimated_tokens=0,
+            )
+
+        # Check for hybrid (parameterized skill)
+        if skills and self._skill_confidence(skills[0]) > 0.7:
+            skill_id = skills[0].get("id") or skills[0].get("skill_id")
+            return ExecutionPlan(
+                mode="hybrid",
+                selected_model="free",
+                selected_assets=[skill_id],
+                reasoning_summary=f"Hybrid execution with skill {skill_id} parameterization",
+                estimated_cost_usd=0.01,
+                estimated_tokens=500,
+            )
+
+        # Score complexity
+        complexity = self._score_complexity(envelope)
+        determinism = self._score_determinism(envelope, retrieval_context)
+
+        if determinism > 0.7 and complexity < 0.4:
+            return ExecutionPlan(
+                mode="hybrid",
+                selected_model="free",
+                reasoning_summary="Low complexity, moderate determinism — hybrid with cheap model",
+                estimated_cost_usd=0.05,
+                estimated_tokens=2000,
+            )
+
+        if complexity < 0.35:
+            return ExecutionPlan(
+                mode="hybrid",
+                selected_model="free",
+                reasoning_summary="Cheap-first path — task is small enough for compact free-model execution",
+                estimated_cost_usd=0.02,
+                estimated_tokens=800,
+            )
+
+        return ExecutionPlan(
+            mode="agentic",
+            selected_model="premium",
+            reasoning_summary="High complexity or low determinism — full agentic execution",
+            estimated_cost_usd=0.5,
+            estimated_tokens=10000,
+        )
+
+    def _skill_confidence(self, skill: dict) -> float:
+        return skill.get("stability_score", 0.0)
+
+    def _score_complexity(self, envelope: TaskEnvelope) -> float:
+        """Score task complexity (0-1)."""
+        text = envelope.user_input
+        score = 0.0
+        score += min(len(text.split()) / 100, 0.25)  # length
+        text_l = text.lower()
+        keyword_hits = sum(1 for w in ["analyze", "debug", "refactor", "design", "distributed", "consensus", "architecture", "system", "algorithm"] if w in text_l)
+        score += min(0.5, 0.15 * keyword_hits)
+        score += 0.15 if "?" in text else 0
+        score += 0.2 if envelope.attachments else 0
+        score += 0.2 if envelope.context_refs else 0
+        return min(score, 1.0)
+
+    def _score_determinism(self, envelope: TaskEnvelope, context: dict) -> float:
+        """Score how deterministic the task is (0-1)."""
+        score = 0.0
+        if context.get("similar_runs_count", 0) > 2:
+            score += 0.4
+        if context.get("procedural_candidates"):
+            score += 0.3
+        text = envelope.user_input.lower()
+        if any(w in text for w in ["deploy", "build", "run", "test", "lint", "format"]):
+            score += 0.2
+        if any(w in text for w in ["create", "write", "generate"]):
+            score += 0.1
+        return min(score, 1.0)
