@@ -191,30 +191,41 @@ def providers(ctx):
 @main.command()
 @click.pass_context
 def skills(ctx):
-    """List active procedural skills."""
+    """List procedural skills grouped by status."""
     engine = ctx.obj["engine"]
     registry = engine.skill_registry
 
-    import sqlite3
-    db_path = registry.db_path
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            "SELECT skill_id, title, stability_score, success_count, status FROM skills WHERE status IN ('active', 'candidate') ORDER BY stability_score DESC LIMIT 20"
-        ).fetchall()
+    all_skills = registry.list_all()
+    grouped: dict[str, list] = {"active": [], "candidate": [], "degraded": [], "failed": []}
+    for sk in all_skills:
+        st = sk.get("status", "candidate")
+        if st in grouped:
+            grouped[st].append(sk)
 
-    table = Table(title="Procedural Skills")
-    table.add_column("ID", style="dim")
-    table.add_column("Title", style="cyan")
-    table.add_column("Stability", style="green")
-    table.add_column("Success", style="yellow")
-    table.add_column("Status", style="magenta")
+    total = len(all_skills)
+    for status_name, items in grouped.items():
+        if not items:
+            continue
+        table = Table(title=f"Skills — {status_name} ({len(items)})")
+        table.add_column("ID", style="dim")
+        table.add_column("Title", style="cyan")
+        table.add_column("Stability", style="green")
+        table.add_column("Success", style="yellow")
+        table.add_column("Failure", style="red")
+        table.add_column("Created", style="dim")
+        for sk in items:
+            table.add_row(
+                sk.get("skill_id", "")[:24],
+                (sk.get("title") or "")[:40],
+                f"{sk.get('stability_score', 0.0):.2f}",
+                str(sk.get("success_count", 0)),
+                str(sk.get("failure_count", 0)),
+                sk.get("created_at") or "-",
+            )
+        console.print()
+        console.print(table)
 
-    for r in rows:
-        table.add_row(r["skill_id"][:20], r["title"][:40], f"{r['stability_score']:.2f}", str(r["success_count"]), r["status"])
-
-    console.print()
-    console.print(table)
+    console.print(f"\n[bold]{total} total skills[/bold]")
 
 
 @main.command()
@@ -240,29 +251,40 @@ def traces(ctx):
 def bench(ctx, task_type):
     """Show RazorBench provider value rankings."""
     engine = ctx.obj["engine"]
-    rows = engine.bench.rank(task_type=task_type, limit=20)
-    table = Table(title="RazorBench Rankings")
+    rows = engine.bench.stats(task_type=task_type)
+    table = Table(title="RazorBench Providers")
     table.add_column("Provider", style="cyan")
-    table.add_column("Model", style="green")
     table.add_column("Task", style="magenta")
-    table.add_column("Runs", style="yellow")
     table.add_column("Success", style="green")
-    table.add_column("Verify", style="blue")
     table.add_column("Cost", style="red")
     table.add_column("Latency", style="dim")
+    table.add_column("Runs", style="yellow")
     for r in rows:
         table.add_row(
             r["provider"],
-            r["model"] or "-",
             r["task_type"],
-            str(r["runs"]),
             f"{r['success_rate']:.2f}",
-            f"{r['avg_verify']:.2f}",
             f"${r['avg_cost']:.4f}",
             f"{r['avg_latency']:.0f}ms",
+            str(r["total_runs"]),
         )
     console.print()
     console.print(table)
+
+    if rows and task_type is None:
+        task_types = sorted({r["task_type"] for r in rows})
+        summary = []
+        for task in task_types:
+            best = engine.bench.best_provider(task_type=task)
+            if best:
+                summary.append(
+                    f"[bold]{task}[/bold]: {best['provider']} "
+                    f"(success={best['success_rate']:.2f}, cost=${best['avg_cost']:.4f}, latency={best['avg_latency']:.0f}ms)"
+                )
+        if summary:
+            console.print()
+            console.print(Panel("\n".join(summary), title="Top Provider by Task", border_style="green"))
+
 
 
 @main.command()

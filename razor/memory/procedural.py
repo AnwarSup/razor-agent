@@ -148,6 +148,22 @@ class SkillRegistry:
         with self._db.write() as conn:
             conn.execute("UPDATE skills SET success_count=COALESCE(success_count,0)+1, status='active' WHERE skill_id=? AND tenant_id=?", (skill_id, tid))
 
+    def list_all(self, status: str | None = None) -> list[dict[str, Any]]:
+        """Return all skills for current tenant (plus global), optionally filtered by status."""
+        tid = self.tenant_id
+        with self._db.read() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM skills WHERE (tenant_id=? OR is_global=1) AND status=? ORDER BY status, stability_score DESC",
+                    (tid, status),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM skills WHERE tenant_id=? OR is_global=1 ORDER BY status, stability_score DESC",
+                    (tid,),
+                ).fetchall()
+        return [self._decode(dict(r)) for r in rows]
+
     def _decode(self, row: dict[str, Any]) -> dict[str, Any]:
         for field in self.JSON_FIELDS:
             if field in row and isinstance(row[field], str):
