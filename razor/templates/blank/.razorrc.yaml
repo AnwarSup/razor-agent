@@ -1,17 +1,18 @@
-app_name: Razor Agent Project
+# Razor Agent — .razorrc.yaml (optional override)
+# Letakkan di project root atau ~/.config/razor/.razorrc.yaml
+
+app_name: Razor Agent
 debug: false
 default_mode: hybrid
 
 budget:
-  cost_ceiling_usd: 10.0
+  cost_ceiling_usd: 5.0
   prefer_procedural: true
   max_retries: 3
 
 policy:
   allow_network: true
   allow_side_effects: true
-  require_approval_for: []
-  blocked_domains: []
   max_spend_per_task_usd: 5.0
 
 memory:
@@ -21,16 +22,15 @@ memory:
   skill_stability_threshold: 0.85
 
 providers:
-  - name: mimo-free
+  - name: ninerouter
     kind: llm
-    is_free: true
+    provider_type: openai-compatible
+    base_url: ${NINEROUTER_BASE_URL}
+    model: ${NINEROUTER_MODEL}
+    api_key_ref: env:NINEROUTER_API_KEY
     priority: 1
-  - name: openai
-    kind: llm
-    priority: 2
-  - name: anthropic
-    kind: llm
-    priority: 3
+    is_free: true
 
 telemetry: true
 log_level: INFO
+plugins: []
