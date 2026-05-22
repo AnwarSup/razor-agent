@@ -1,17 +1,39 @@
-# Razor Agent .gitignore
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-*.log
+# secrets
 .env
-.razorrc
-config.yaml
-providers.env
-.downloaded_payloads/
-tmp/
-*.tmp
+.env.*
+credentials/
+secrets/
+private/
+*.pem
+*.key
+id_*
+*.p12
+*.pfx
+*token*
+*cookies*
 
+# runtime
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+.cache/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# env/build
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.DS_Store
+.idea/
+.vscode/
+
+# user config — ignore actual provider files, keep template
+~/.config/razor/providers.env
+~/.config/razor/config.yaml
+providers.env  # but keep razor/templates/blank/providers.env tracked
