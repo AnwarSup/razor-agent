@@ -28,6 +28,38 @@ Razor Agent routes each task through the cheapest reliable execution path, then 
 - **RazorGuard** — Policy gate before execution. Deny/block based on risk profile.
 - **RazorReplay** — Trace replay for debugging and regression testing.
 - **Multi-tenant SaaS** — Tenant-isolated execution, API keys, quota, webhooks.
+- **Notifications** — Multi-platform alerts (Telegram, WhatsApp, WeChat Work). See [`docs/cli.md`](docs/cli.md).
+
+## Notification Setup
+
+Kirim notifikasi ke Telegram, WhatsApp, atau WeChat Work langsung dari terminal.
+
+### Supported Platforms
+
+| Platform | Env Var(s) | Dapatkan dari |
+|---|---|---|
+| **Telegram** | `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) |
+| **WhatsApp** | `WHATSAPP_API_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` | [Meta Developers](https://developers.facebook.com/) |
+| **WeChat Work** | `WECOM_WEBHOOK_URL` | WeCom Group → Add Webhook Robot |
+
+### Quick Start
+
+```bash
+# 1. Set environment variables
+export TELEGRAM_BOT_TOKEN=123:ABC
+
+# 2. Send notification
+razor notify "Server down!" --to telegram:123456
+
+# 3. Broadcast to all configured platforms
+razor notify "Deployment successful" --all
+
+# 4. Pipe output
+echo "Error: disk full" | razor notify --to telegram:123456
+
+# 5. List configured platforms
+razor notify --list
+```
 
 ## Provider Setup
 
