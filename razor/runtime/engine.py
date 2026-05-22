@@ -8,7 +8,7 @@ from typing import Any
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
 from razor.runtime.executor import ExecutionResult, ProceduralExecutor, AgentRunner
 from razor.runtime.router import SmartRouter
-from razor.policy.engine import PolicyEngine, PolicyDecision
+from razor.policy.engine import PolicyEngine
 from razor.memory.procedural import SkillRegistry
 from razor.memory.episodic import EpisodicStore
 from razor.memory.crystallizer import SkillCrystallizer
@@ -23,7 +23,7 @@ from razor.observability.proof import RazorProof
 from razor.observability.bench import BenchRecord, RazorBench
 from razor.observability.replay import RazorReplay
 from razor.verification import VerificationEngine
-from razor.runtime.compose import RazorCompose
+from razor.runtime.compose import RazorCompose, ComposeResult
 from razor.runtime.sandbox import SubprocessRunner
 from razor.plugins import RazorPluginManager
 from razor.memory.heal import RazorHeal
