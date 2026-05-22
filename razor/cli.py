@@ -304,7 +304,7 @@ def compose(ctx, task):
     ]
     for sub in result.subtasks:
         color = "green" if sub.status in ("completed", "partial") else "red"
-        lines.append(f"  [{color}]{sub.index + 1}. {sub.instruction[:60]}[/{color}] → {sub.status}")
+        lines.append(f"  [{color}]{sub.index + 1}. {sub.instruction[:60]}[/{color}] \u2192 {sub.status}")
         if sub.result:
             lines.append(f"     {str(sub.result)[:120]}")
     console.print()
@@ -332,7 +332,7 @@ def context_index(ctx, path, force):
         f"[bold]Root:[/bold] {snap.root_path}\n"
         f"[bold]Files:[/bold] {snap.file_count}\n"
         f"[bold]Dependencies:[/bold] {', '.join(snap.dependencies) or 'none'}",
-        title="RazorContext — Indexed",
+        title="RazorContext \u2014 Indexed",
         border_style="cyan",
     ))
 
@@ -358,7 +358,7 @@ def context_delta(ctx, path):
     for f in delta["deleted"][:5]:
         lines.append(f"  - {f}")
     console.print()
-    console.print(Panel("\n".join(lines), title="RazorContext — Delta", border_style="yellow"))
+    console.print(Panel("\n".join(lines), title="RazorContext \u2014 Delta", border_style="yellow"))
 
 
 @context.command("summary")
@@ -378,7 +378,7 @@ def context_summary(ctx, path):
     for lang, count in sorted(s["languages"].items(), key=lambda x: -x[1])[:10]:
         lines.append(f"  {lang}: {count}")
     console.print()
-    console.print(Panel("\n".join(lines), title="RazorContext — Summary", border_style="blue"))
+    console.print(Panel("\n".join(lines), title="RazorContext \u2014 Summary", border_style="blue"))
 
 
 @main.command()
@@ -420,7 +420,56 @@ def eval(ctx, cases_file):
     console.print(Panel(str(summary), title="RazorEval Summary"))
 
 
+CHECK = "\u2713"
+CROSS = "\u2717"
+EMDASH = "\u2014"
 
+
+@main.command()
+@click.argument("message", required=False, default="")
+@click.option("--to", "-t", default=None, help="Target: 'telegram:chat_id', 'whatsapp:+62812', 'wecom:webhook_key'")
+@click.option("--all", "-a", "send_all", is_flag=True, help="Send to all configured platforms")
+@click.option("--list", "-l", "list_platforms", is_flag=True, help="List configured platforms")
+@click.pass_context
+def notify(ctx, message, to, send_all, list_platforms):
+    """Send a notification to Telegram / WhatsApp / WeChat Work.
+
+    Examples:
+
+        razor notify "Hello World" --to telegram:123456
+
+        razor notify "System alert" --all
+
+        cat result.txt | razor notify --to telegram
+    """
+    import os
+    from razor.notifications.dispatch import send_message as _send_msg, notify as _notify, list_configured
+
+    if list_platforms:
+        configured = list_configured()
+        lines = [f"  {name}: {CHECK if ok else CROSS}" for name, ok in sorted(configured.items())]
+        console.print(Panel("\n".join(lines) or "No platforms registered", title="Razor Notifications Config Status"))
+        return
+
+    if not message and not sys.stdin.isatty():
+        message = sys.stdin.read().strip()
+
+    if not message and not send_all:
+        console.print("[red]Error:[/red] No message provided. Pipe input or specify a message argument.")
+        return
+
+    if send_all:
+        results = _notify(message)
+    elif to:
+        results = [_send_msg(to, message)]
+    else:
+        to_env = os.getenv("RAZOR_NOTIFY_DEFAULT", "telegram")
+        results = [_send_msg(to_env, message)]
+
+    for r in results:
+        icon = CHECK if r.success else CROSS
+        clr = "green" if r.success else "red"
+        console.print(f"  {icon} [{clr}]{r.platform}[/] {EMDASH} {r.detail}")
 
 
 @main.command()
