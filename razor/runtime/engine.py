@@ -10,6 +10,7 @@ from razor.runtime.executor import ExecutionResult, ProceduralExecutor
 from razor.runtime.router import SmartRouter
 from razor.runtime.route import RazorRoute
 from razor.providers.reliability import ProviderReliability
+from razor.cost.engine import RazorCutEngine
 from razor.runtime.cache import RazorCache
 from razor.security.shield import RazorShield
 from razor.observability.insight import RazorInsight
@@ -82,6 +83,7 @@ class ExecutionEngine:
         self.cache = RazorCache()
         self.shield = RazorShield()
         self.reliability = ProviderReliability()
+        self.razor_cut = RazorCutEngine()
         self.razor_route = RazorRoute(
             self.provider_registry, shield=self.shield, cache=self.cache, reliability=self.reliability
         )
@@ -181,6 +183,15 @@ class ExecutionEngine:
             result = self.procedural_executor.run(envelope, plan)
         else:
             # LLM path: use RazorRoute for failover + cache + shield
+            # --- RazorCut: pre-call optimization ---
+            provider_obj = self.provider_registry.get(route.provider) or route.provider
+            razorcut_result = self.razor_cut.prepare(
+                task=envelope.user_input,
+                raw_context=envelope.user_input,
+                mode=plan.mode,
+                provider=provider_obj,
+                task_profile={"complexity": 0.5},
+            )
             signature = RazorCache.make_signature(route.provider, route.model, plan.mode)
             content, meta = self.razor_route.call(
                 prompt=envelope.user_input,
@@ -214,6 +225,20 @@ class ExecutionEngine:
                     route_reason=f"RazorCache hit (score={meta.get('saved_cost_usd', 0):.2f})",
                     saved_tokens_estimate=meta.get("saved_tokens", 0),
                     saved_cost_estimate_usd=meta.get("saved_cost_usd", 0),
+                    razorcut_report={
+                        "raw_tokens": razorcut_result.savings.raw_tokens,
+                        "compressed_tokens": razorcut_result.savings.compressed_tokens,
+                        "saved_tokens": razorcut_result.savings.saved_tokens,
+                        "raw_cost_usd": razorcut_result.savings.raw_cost_usd,
+                        "compressed_cost_usd": razorcut_result.savings.compressed_cost_usd,
+                        "saved_cost_usd": razorcut_result.savings.saved_cost_usd,
+                        "compression_ratio": razorcut_result.savings.compression_ratio,
+                        "strategy": razorcut_result.savings.strategy,
+                        "cache_hit": razorcut_result.cache_hit,
+                        "budget_reason": razorcut_result.budget.reason,
+                        "premium_escalation_allowed": razorcut_result.escalation.allow_premium,
+                        "premium_escalation_reason": razorcut_result.escalation.reason,
+                    },
                     metadata={"cache": meta, "route_attempts": meta.get("attempts", [])},
                 )
             elif content:
@@ -232,6 +257,20 @@ class ExecutionEngine:
                     verification={},  # verified post-execution
                     route_reason=meta.get("route_reason", ""),
                     cost_estimate_usd=self._estimate_cost(meta.get("provider", route.provider), envelope, plan),
+                    razorcut_report={
+                        "raw_tokens": razorcut_result.savings.raw_tokens,
+                        "compressed_tokens": razorcut_result.savings.compressed_tokens,
+                        "saved_tokens": razorcut_result.savings.saved_tokens,
+                        "raw_cost_usd": razorcut_result.savings.raw_cost_usd,
+                        "compressed_cost_usd": razorcut_result.savings.compressed_cost_usd,
+                        "saved_cost_usd": razorcut_result.savings.saved_cost_usd,
+                        "compression_ratio": razorcut_result.savings.compression_ratio,
+                        "strategy": razorcut_result.savings.strategy,
+                        "cache_hit": razorcut_result.cache_hit,
+                        "budget_reason": razorcut_result.budget.reason,
+                        "premium_escalation_allowed": razorcut_result.escalation.allow_premium,
+                        "premium_escalation_reason": razorcut_result.escalation.reason,
+                    },
                     metadata={"route_attempts": meta.get("attempts", [])},
                 )
             else:
