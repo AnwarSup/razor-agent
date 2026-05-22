@@ -1,7 +1,5 @@
 """Tests for RazorPlugin, RazorEval, and RazorMemoryIndex."""
 
-import json
-from pathlib import Path
 
 from razor.eval import EvalCase, RazorEval
 from razor.memory.index import RazorMemoryIndex

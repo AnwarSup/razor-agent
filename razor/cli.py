@@ -373,7 +373,7 @@ def context_summary(ctx, path):
         f"[bold]Root:[/bold] {s['root_path']}",
         f"[bold]Files:[/bold] {s['file_count']}",
         f"[bold]Size:[/bold] {s['total_size_bytes'] // 1024} KB",
-        f"[bold]Languages:[/bold]",
+        "[bold]Languages:[/bold]",
     ]
     for lang, count in sorted(s["languages"].items(), key=lambda x: -x[1])[:10]:
         lines.append(f"  {lang}: {count}")

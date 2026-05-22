@@ -1,11 +1,8 @@
 """Tests for RazorCompose and RazorContext."""
 
-import os
-import tempfile
-from pathlib import Path
 
 from razor.memory.context import RazorContext
-from razor.runtime.compose import TaskDecomposer, RazorCompose
+from razor.runtime.compose import TaskDecomposer
 from razor.runtime.engine import ExecutionEngine
 from razor.runtime.planner import TaskEnvelope
 from razor.providers.llm.mimo import MiMoProvider

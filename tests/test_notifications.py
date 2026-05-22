@@ -5,12 +5,9 @@ Uses httpx mocks and monkeypatching to test without real API calls.
 
 from __future__ import annotations
 
-import json
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
-import pytest
 
-from razor.notifications.base import NotificationResult
 from razor.notifications.telegram import TelegramAdapter
 from razor.notifications.whatsapp import WhatsAppAdapter
 from razor.notifications.wecom import WeComAdapter

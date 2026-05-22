@@ -1,6 +1,5 @@
 """Tests for execution planner."""
 
-import pytest
 
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
 

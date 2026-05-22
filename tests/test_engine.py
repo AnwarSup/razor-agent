@@ -16,6 +16,6 @@ class TestExecutionEngine:
         engine = ExecutionEngine()
         engine.set_budget({"cost_ceiling_usd": 10.0})
         envelope = TaskEnvelope(user_input="expensive task")
-        result = engine.run(envelope)
+        engine.run(envelope)
         # Budget should be tracked
         assert engine._budget_remaining.get("cost_ceiling_usd") is not None
