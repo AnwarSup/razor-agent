@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Razor Agent — Architecture</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0d1117; color: #c9d1d9; font-family: 'JetBrains Mono', 'Fira Code', monospace; padding: 40px; }
+    h1 { text-align: center; color: #58a6ff; font-size: 28px; margin-bottom: 10px; }
+    .subtitle { text-align: center; color: #8b949e; font-size: 14px; margin-bottom: 40px; }
+    .pipeline { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 40px; }
+    .stage { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px 16px; font-size: 12px; min-width: 120px; text-align: center; transition: all 0.3s; }
+    .stage:hover { border-color: #58a6ff; transform: translateY(-2px); }
+    .stage .num { color: #58a6ff; font-size: 10px; }
+    .stage .name { color: #c9d1d9; font-weight: bold; }
+    .stage .cost { color: #3fb950; font-size: 10px; }
+    .stage.premium .cost { color: #f0883e; }
+    .arrow { color: #30363d; font-size: 20px; align-self: center; }
+    .section { margin-bottom: 30px; }
+    .section h2 { color: #58a6ff; font-size: 18px; margin-bottom: 15px; border-bottom: 1px solid #21262d; padding-bottom: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; }
+    .card h3 { color: #f0883e; font-size: 14px; margin-bottom: 8px; }
+    .card p { color: #8b949e; font-size: 12px; line-height: 1.6; }
+    .comparison { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    .comparison th { background: #161b22; color: #58a6ff; padding: 10px; text-align: left; font-size: 12px; border: 1px solid #21262d; }
+    .comparison td { padding: 10px; font-size: 12px; border: 1px solid #21262d; }
+    .comparison .yes { color: #3fb950; }
+    .comparison .no { color: #f85149; }
+    .comparison .partial { color: #d29922; }
+    .cost-flow { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 20px 0; }
+    .cost-step { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px 16px; text-align: center; }
+    .cost-step .label { color: #c9d1d9; font-size: 12px; font-weight: bold; }
+    .cost-step .detail { color: #3fb950; font-size: 10px; }
+    .cost-step.paid .detail { color: #f0883e; }
+    .cost-arrow { color: #58a6ff; font-size: 18px; }
+    footer { text-align: center; color: #484f58; font-size: 11px; margin-top: 40px; padding-top: 20px; border-top: 1px solid #21262d; }
+  </style>
+</head>
+<body>
+  <h1>Razor Agent</h1>
+  <p class="subtitle">Provider-agnostic autonomous execution runtime with procedural memory and cost-aware routing</p>
+
+  <div class="section">
+    <h2>Execution Pipeline</h2>
+    <div class="pipeline">
+      <div class="stage"><div class="num">01</div><div class="name">Intake</div><div class="cost">TaskEnvelope</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">02</div><div class="name">Retrieval</div><div class="cost">RazorDelta · FREE</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">03</div><div class="name">Delta</div><div class="cost">Token reuse · FREE</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">04</div><div class="name">Planning</div><div class="cost">Mode + Provider</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">05</div><div class="name">Policy Gate</div><div class="cost">RazorGuard</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">06</div><div class="name">Routing</div><div class="cost">SmartRouter</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">07</div><div class="name">RazorCut</div><div class="cost">Compress · FREE</div></div>
+      <div class="arrow">→</div>
+      <div class="stage premium"><div class="num">08</div><div class="name">Execution</div><div class="cost">LLM or Procedural</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">09</div><div class="name">Verification</div><div class="cost">StrictValidator</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">10</div><div class="name">Proof</div><div class="cost">Trace bundle</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">11</div><div class="name">Benchmark</div><div class="cost">RazorBench</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">12</div><div class="name">Telemetry</div><div class="cost">Metrics</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">13</div><div class="name">Reflection</div><div class="cost">Crystallizer</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">14</div><div class="name">Episodic</div><div class="cost">SQLite save</div></div>
+      <div class="arrow">→</div>
+      <div class="stage"><div class="num">15</div><div class="name">RazorHeal</div><div class="cost">Self-repair</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Cost Flow</h2>
+    <div class="cost-flow">
+      <div class="cost-step"><div class="label">User Input</div><div class="detail">Task received</div></div>
+      <div class="cost-arrow">→</div>
+      <div class="cost-step"><div class="label">RazorDelta</div><div class="detail">Reuse past tokens · FREE</div></div>
+      <div class="cost-arrow">→</div>
+      <div class="cost-step"><div class="label">RazorCut</div><div class="detail">Compress context · FREE</div></div>
+      <div class="cost-arrow">→</div>
+      <div class="cost-step"><div class="label">SmartRouter</div><div class="detail">Select free provider</div></div>
+      <div class="cost-arrow">→</div>
+      <div class="cost-step paid"><div class="label">Provider Call</div><div class="detail">ONLY when needed</div></div>
+      <div class="cost-arrow">→</div>
+      <div class="cost-step"><div class="label">Crystallize</div><div class="detail">Next time = FREE</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Core Features</h2>
+    <div class="grid">
+      <div class="card"><h3>RazorCut</h3><p>Universal context compression. Deduplication, noise removal, token budgeting — all free, all automatic. Saves 30-70% on every provider call.</p></div>
+      <div class="card"><h3>RazorDelta</h3><p>Context reuse via diff. Similar past runs reuse cached tokens instead of re-sending full context.</p></div>
+      <div class="card"><h3>RazorSkillForge</h3><p>Auto-mint procedural skills from successful LLM workflows. After 3 successes, crystallize to deterministic. Zero tokens on replay.</p></div>
+      <div class="card"><h3>RazorHeal</h3><p>Autonomous self-repair. Degraded skills auto-trigger agentic repair with full error context. Max 3 attempts.</p></div>
+      <div class="card"><h3>RazorBench</h3><p>Per-task provider benchmarking. Learns which model gives best result per dollar. Routing improves over time.</p></div>
+      <div class="card"><h3>RazorGuard</h3><p>Policy gate before execution. Deny/block based on risk profile, budget limits, or custom rules.</p></div>
+      <div class="card"><h3>RazorProof</h3><p>Auditable execution proof bundle. Every run produces a verifiable, replayable, exportable trace.</p></div>
+      <div class="card"><h3>Multi-tenant SaaS</h3><p>Tenant-isolated execution with API keys, quotas, webhooks. Each tenant gets own memory, budget, skills.</p></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>vs Hermes vs OpenClaw</h2>
+    <table class="comparison">
+      <tr><th>Capability</th><th>Hermes</th><th>OpenClaw</th><th>Razor Agent</th></tr>
+      <tr><td>Procedural-first execution</td><td class="no">No</td><td class="no">No</td><td class="yes">Core design</td></tr>
+      <tr><td>Skill crystallization</td><td class="no">No</td><td class="no">No</td><td class="yes">Auto-promote</td></tr>
+      <tr><td>Provider-agnostic routing</td><td class="partial">Partial</td><td class="no">No</td><td class="yes">Pluggable</td></tr>
+      <tr><td>Budget-aware routing</td><td class="no">No</td><td class="no">No</td><td class="yes">Cost ceiling</td></tr>
+      <tr><td>Policy-bounded autonomy</td><td class="no">No</td><td class="no">No</td><td class="yes">Guardrails</td></tr>
+      <tr><td>Self-repair</td><td class="no">No</td><td class="no">No</td><td class="yes">RazorHeal</td></tr>
+      <tr><td>Multi-tenant SaaS</td><td class="no">No</td><td class="no">No</td><td class="yes">Isolation</td></tr>
+      <tr><td>Execution audit trail</td><td class="no">No</td><td class="partial">Partial</td><td class="yes">Proof + Replay</td></tr>
+      <tr><td>Context compression</td><td class="no">No</td><td class="no">No</td><td class="yes">RazorCut</td></tr>
+      <tr><td>Token reuse (delta)</td><td class="no">No</td><td class="no">No</td><td class="yes">RazorDelta</td></tr>
+    </table>
+  </div>
+
+  <footer>
+    Razor Agent v0.1.0 — Execute smarter. Pay less. Crystallize everything.<br>
+    github.com/AnwarSup/razor-agent
+  </footer>
+</body>
+</html>
