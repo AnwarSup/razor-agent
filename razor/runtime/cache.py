@@ -94,14 +94,44 @@ class RazorCache:
         return set(re.findall(r"[a-zA-Z0-9_]+", str(text).lower()))
 
     @staticmethod
+    def _trigrams(text: str) -> list[str]:
+        """Generate character trigrams for fuzzy matching."""
+        t = str(text).lower().strip()
+        if len(t) < 3:
+            return [t] if t else []
+        return [t[i:i+3] for i in range(len(t) - 2)]
+
+    @staticmethod
     def _hash(text: str) -> str:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _similarity(a: set[str], b: set[str]) -> float:
+        """Cosine similarity over character trigrams (much better than Jaccard for fuzzy match)."""
         if not a or not b:
             return 0.0
-        return len(a & b) / len(a | b)
+        # Build trigram frequency vectors
+        tri_a = RazorCache._trigrams(" ".join(sorted(a)))
+        tri_b = RazorCache._trigrams(" ".join(sorted(b)))
+        if not tri_a or not tri_b:
+            return 0.0
+
+        # Count frequencies
+        freq_a: dict[str, int] = {}
+        freq_b: dict[str, int] = {}
+        for t in tri_a:
+            freq_a[t] = freq_a.get(t, 0) + 1
+        for t in tri_b:
+            freq_b[t] = freq_b.get(t, 0) + 1
+
+        # Cosine: dot(a,b) / (|a| * |b|)
+        all_keys = set(freq_a.keys()) | set(freq_b.keys())
+        dot = sum(freq_a.get(k, 0) * freq_b.get(k, 0) for k in all_keys)
+        mag_a = sum(v * v for v in freq_a.values()) ** 0.5
+        mag_b = sum(v * v for v in freq_b.values()) ** 0.5
+        if mag_a == 0 or mag_b == 0:
+            return 0.0
+        return dot / (mag_a * mag_b)
 
     def lookup(
         self,

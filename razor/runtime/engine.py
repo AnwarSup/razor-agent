@@ -9,6 +9,7 @@ from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
 from razor.runtime.executor import ExecutionResult, ProceduralExecutor
 from razor.runtime.router import SmartRouter
 from razor.runtime.route import RazorRoute
+from razor.providers.reliability import ProviderReliability
 from razor.runtime.cache import RazorCache
 from razor.security.shield import RazorShield
 from razor.observability.insight import RazorInsight
@@ -77,11 +78,12 @@ class ExecutionEngine:
             stability_threshold=getattr(config, "memory", None) and getattr(config.memory, "skill_stability_threshold", 0.85) or 0.85,
         )
         self.heal = RazorHeal(self)
-        # --- New core: RazorCache, RazorShield, RazorRoute, RazorInsight ---
+        # --- New core: RazorCache, RazorShield, RazorRoute, RazorInsight, ProviderReliability ---
         self.cache = RazorCache()
         self.shield = RazorShield()
+        self.reliability = ProviderReliability()
         self.razor_route = RazorRoute(
-            self.provider_registry, shield=self.shield, cache=self.cache
+            self.provider_registry, shield=self.shield, cache=self.cache, reliability=self.reliability
         )
         self.insight = RazorInsight(
             self.tracer, self.telemetry, bench=self.bench, cache=self.cache

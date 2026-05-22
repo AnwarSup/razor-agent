@@ -9,6 +9,8 @@ from razor.providers.base import BaseProvider
 from razor.providers.llm.openai_compat import OpenAICompatibleProvider
 from razor.providers.llm.anthropic import AnthropicProvider
 from razor.providers.llm.mimo import MiMoProvider
+from razor.providers.llm.gemini import GeminiProvider
+from razor.providers.llm.cohere import CohereProvider
 
 
 class ProviderFactory:
@@ -64,6 +66,22 @@ class ProviderFactory:
                 intelligence=0.92,
                 is_free=True,
                 provider_name="freemodel-claude",
+            ))
+
+        # Google Gemini
+        if os.environ.get("GEMINI_API_KEY"):
+            providers.append(GeminiProvider(
+                api_key=os.environ.get("GEMINI_API_KEY"),
+                model=os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"),
+                priority=2,
+            ))
+
+        # Cohere
+        if os.environ.get("COHERE_API_KEY"):
+            providers.append(CohereProvider(
+                api_key=os.environ.get("COHERE_API_KEY"),
+                model=os.environ.get("COHERE_MODEL", "command-r-plus"),
+                priority=3,
             ))
 
         # Mimo (free)

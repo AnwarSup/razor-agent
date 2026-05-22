@@ -25,16 +25,20 @@ class RazorRoute:
       3. Preserve attempt list for auditing and insight metrics.
     """
 
-    def __init__(self, registry, shield=None, cache=None, max_attempts: int = 3):
+    def __init__(self, registry, shield=None, cache=None, reliability=None, max_attempts: int = 3):
         self.registry = registry
         self.shield = shield
         self.cache = cache
+        self.reliability = reliability
         self.max_attempts = max_attempts
 
     def build_chain(self, preferred: str | None = None, exclude: set[str] | None = None) -> list[Any]:
         exclude = exclude or set()
         providers = [p for p in self.registry.list(kind="llm") if p.is_available() and p.name not in exclude]
-        providers.sort(key=lambda p: (p.cost_per_1k_tokens_usd, -p.intelligence_score, p.avg_latency_ms, -getattr(p, "priority", 0)))
+        if self.reliability:
+            providers = self.reliability.sort_by_reliability(providers)
+        else:
+            providers.sort(key=lambda p: (p.cost_per_1k_tokens_usd, -p.intelligence_score, p.avg_latency_ms, -getattr(p, "priority", 0)))
         if preferred:
             pref = [p for p in providers if p.name == preferred]
             rest = [p for p in providers if p.name != preferred]
@@ -71,7 +75,10 @@ class RazorRoute:
                         last_error = "blocked_by_shield"
                         continue
                 if content:
-                    attempts.append(FailoverAttempt(provider=provider.name, model=getattr(provider, "model", None), status="ok", reason="success", cost_estimate_usd=self._cost(provider, input_tokens, output_tokens), latency_ms=getattr(provider, "avg_latency_ms", 0)))
+                    latency_ms = getattr(provider, "avg_latency_ms", 0)
+                    if self.reliability:
+                        self.reliability.record(provider.name, success=True, latency_ms=latency_ms)
+                    attempts.append(FailoverAttempt(provider=provider.name, model=getattr(provider, "model", None), status="ok", reason="success", cost_estimate_usd=self._cost(provider, input_tokens, output_tokens), latency_ms=latency_ms))
                     if self.cache and signature:
                         self.cache.put(
                             signature=signature,
@@ -93,9 +100,13 @@ class RazorRoute:
                         "route_reason": f"success via {provider.name}",
                     }
                 attempts.append(FailoverAttempt(provider=provider.name, model=getattr(provider, "model", None), status="empty", reason="empty response"))
+                if self.reliability:
+                    self.reliability.record(provider.name, success=False, latency_ms=0)
                 last_error = "empty_response"
             except Exception as exc:
                 attempts.append(FailoverAttempt(provider=provider.name, model=getattr(provider, "model", None), status="error", reason=str(exc)))
+                if self.reliability:
+                    self.reliability.record(provider.name, success=False, latency_ms=0)
                 last_error = str(exc)
 
         return "", {
