@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
-from razor.runtime.executor import ExecutionResult, ProceduralExecutor, AgentRunner
+from razor.runtime.executor import ExecutionResult, ProceduralExecutor
 from razor.runtime.router import SmartRouter
 from razor.runtime.route import RazorRoute
 from razor.runtime.cache import RazorCache
@@ -162,7 +162,7 @@ class ExecutionEngine:
                 policy_decision={"status": policy.status, "rules": policy.applied_rules},
             )
 
-        # --- Routing ---
+        # --- Routing (SmartRouter for telemetry + initial decision) ---
         route = self.router.route(plan, envelope, self._budget_remaining)
         self._emit(
             "router", envelope.trace_id, envelope.task_id,
@@ -170,106 +170,88 @@ class ExecutionEngine:
             status="ok" if not route.is_fallback else "fallback",
         )
 
-        # RazorCache early hit (non-procedural modes only)
-        tenant_id = getattr(self, "_current_tenant_id", "system")
-        cache_hit = None
-        if plan.mode != "procedural" and self.cache:
-            signature = RazorCache.make_signature(route.provider, route.model, plan.mode)
-            cache_hit = self.cache.lookup(
-                signature=signature, input_text=envelope.user_input, tenant_id=tenant_id
-            )
-
         # --- Execute ---
         result: ExecutionResult
-        if cache_hit:
-            result = ExecutionResult(
-                task_id=envelope.task_id,
-                trace_id=envelope.trace_id,
-                status="completed",
-                mode_used=plan.mode,
-                artifacts=[{"type": "cached_output", "content": cache_hit.output}],
-                summary=cache_hit.output,
-                provider_used=cache_hit.provider,
-                model_used=cache_hit.model,
-                latency_ms=0,
-                verification={"status": "passed", "checks": ["cache_hit"]},
-                route_reason=f"RazorCache hit (score={cache_hit.score:.2f})",
-                saved_tokens_estimate=cache_hit.saved_tokens,
-                saved_cost_estimate_usd=cache_hit.saved_cost_usd,
-                metadata={
-                    "cache": {
-                        "hit": True,
-                        "score": cache_hit.score,
-                        "cached_at": cache_hit.cached_at,
-                        "provider": cache_hit.provider,
-                        "model": cache_hit.model,
-                    }
-                },
-            )
-            self._emit(
-                "cache", envelope.trace_id, envelope.task_id,
-                status="hit", score=cache_hit.score,
-                provider=cache_hit.provider, model=cache_hit.model,
-            )
-        elif plan.mode == "procedural":
+        tenant_id = getattr(self, "_current_tenant_id", "system")
+
+        if plan.mode == "procedural":
+            # Procedural: no provider needed
             result = self.procedural_executor.run(envelope, plan)
         else:
-            provider = self.provider_registry.get(route.provider)
-            if not provider:
+            # LLM path: use RazorRoute for failover + cache + shield
+            signature = RazorCache.make_signature(route.provider, route.model, plan.mode)
+            content, meta = self.razor_route.call(
+                prompt=envelope.user_input,
+                input_tokens=0,
+                output_tokens=0,
+                preferred=route.provider,
+                model=route.model,
+                tenant_id=tenant_id,
+                signature=signature,
+                mode=plan.mode,
+            )
+
+            if meta.get("cache_hit"):
+                # --- Cache hit path ---
+                self._emit(
+                    "cache", envelope.trace_id, envelope.task_id,
+                    status="hit", score=meta.get("saved_tokens", 0),
+                    provider=meta.get("provider"), model=meta.get("model"),
+                )
                 result = ExecutionResult(
-                    task_id=envelope.task_id, trace_id=envelope.trace_id,
-                    status="failed", mode_used=plan.mode,
-                    failure={"reason": f"Provider {route.provider} not available"},
-                    summary="Execution failed: provider unavailable",
-                    provider_used=route.provider, model_used=route.model,
-                    route_reason=route.reason,
+                    task_id=envelope.task_id,
+                    trace_id=envelope.trace_id,
+                    status="completed",
+                    mode_used=plan.mode,
+                    artifacts=[{"type": "cached_output", "content": content}],
+                    summary=content,
+                    provider_used=meta.get("provider"),
+                    model_used=meta.get("model"),
+                    latency_ms=0,
+                    verification={"status": "passed", "checks": ["cache_hit"]},
+                    route_reason=f"RazorCache hit (score={meta.get('saved_cost_usd', 0):.2f})",
+                    saved_tokens_estimate=meta.get("saved_tokens", 0),
+                    saved_cost_estimate_usd=meta.get("saved_cost_usd", 0),
+                    metadata={"cache": meta, "route_attempts": meta.get("attempts", [])},
+                )
+            elif content:
+                # --- Provider success (or retry success after shield block) ---
+                provider_used = meta.get("provider", route.provider)
+                model_used = meta.get("model", route.model)
+                result = ExecutionResult(
+                    task_id=envelope.task_id,
+                    trace_id=envelope.trace_id,
+                    status="completed",
+                    mode_used=plan.mode,
+                    artifacts=[{"type": "llm_output", "content": content}],
+                    summary=content,
+                    provider_used=provider_used,
+                    model_used=model_used,
+                    verification={},  # verified post-execution
+                    route_reason=meta.get("route_reason", ""),
+                    cost_estimate_usd=self._estimate_cost(meta.get("provider", route.provider), envelope, plan),
+                    metadata={"route_attempts": meta.get("attempts", [])},
                 )
             else:
-                self.agent_runner = AgentRunner(provider, self.tool_registry, sandbox=self.sandbox)
-                result = self.agent_runner.run(envelope, plan)
-                # RazorShield passive scan on non-procedural outputs
-                if self.shield and result.summary:
-                    shield_report = self.shield.scan(result.summary)
-                    result.metadata["shield"] = {
-                        "status": shield_report.status,
-                        "risk_score": shield_report.risk_score,
-                        "finding_count": len(shield_report.findings),
-                    }
-                    if shield_report.status == "blocked":
-                        result.status = "blocked"
-                        result.failure = {
-                            "reason": "shield_blocked_output",
-                            "shield": {
-                                "status": shield_report.status,
-                                "risk_score": shield_report.risk_score,
-                                "findings": shield_report.findings,
-                            },
-                        }
-                        result.summary = "Output blocked by RazorShield"
-
-        # RazorCache store on miss (only for successful non-procedural results)
-        if (
-            self.cache
-            and not cache_hit
-            and result.status == "completed"
-            and result.summary
-            and result.provider_used
-            and result.provider_used != "procedural"
-        ):
-            sig = RazorCache.make_signature(
-                result.provider_used, result.model_used, plan.mode
-            )
-            self.cache.put(
-                signature=sig,
-                input_text=envelope.user_input,
-                output=result.summary,
-                provider=result.provider_used,
-                model=result.model_used,
-                cost_usd=result.cost_estimate_usd,
-                tokens_used=result.token_usage.get("input", 0)
-                + result.token_usage.get("output", 0),
-                tenant_id=tenant_id,
-            )
+                # --- All providers failed / all blocked by shield ---
+                attempts = meta.get("attempts", [])
+                blocked = any(a.get("status") == "blocked" for a in attempts)
+                result = ExecutionResult(
+                    task_id=envelope.task_id,
+                    trace_id=envelope.trace_id,
+                    status="failed",
+                    mode_used=plan.mode,
+                    failure={
+                        "reason": meta.get("route_reason", "All providers failed"),
+                        "attempts": attempts,
+                        "shield_blocked": blocked,
+                    },
+                    summary="Execution failed: all providers failed or blocked",
+                    provider_used=None,
+                    model_used=None,
+                    route_reason=meta.get("route_reason", ""),
+                    metadata={"route_attempts": attempts},
+                )
 
         # Inject route metadata into result
         result.provider_used = result.provider_used or route.provider
@@ -385,6 +367,15 @@ class ExecutionEngine:
     def _deduct_budget(self, cost: float) -> None:
         if "cost_ceiling_usd" in self._budget_remaining and self._budget_remaining["cost_ceiling_usd"] is not None:
             self._budget_remaining["cost_ceiling_usd"] -= cost
+
+    def _estimate_cost(self, provider_name: str, envelope, plan) -> float:
+        """Estimate USD cost for a provider call based on input length."""
+        provider = self.provider_registry.get(provider_name)
+        if not provider:
+            return 0.0
+        input_tokens = len(str(envelope.user_input).split()) * 2  # rough estimate
+        cost_per_1k = getattr(provider, "cost_per_1k_tokens_usd", 0.0)
+        return input_tokens / 1000 * cost_per_1k
 
     def _reflect(self, envelope: TaskEnvelope, plan, result: ExecutionResult) -> None:
         # --- Heal trigger: procedural skill failure ---
