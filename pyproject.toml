@@ -37,7 +37,8 @@ openai = ["openai>=1.30"]
 anthropic = ["anthropic>=0.28"]
 gemini = ["google-generativeai>=0.7"]
 local = ["transformers>=4.40", "torch>=2.3"]
-all = ["razor-agent[openai,anthropic,gemini,local]"]
+postgres = ["psycopg2-binary>=2.9"]
+all = ["razor-agent[openai,anthropic,gemini,local,postgres]"]
 
 [project.scripts]
 razor = "razor.cli:main"

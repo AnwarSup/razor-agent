@@ -1,22 +1,43 @@
-"""MiMo LLM provider for Razor Agent."""
+"""MiMo LLM provider for Razor Agent — real API calls."""
 
+from __future__ import annotations
+
+import os
+import time
 from typing import Any
 
 from razor.providers.base import BaseProvider
 
+try:
+    import httpx
+    _HTTPX_OK = True
+except ImportError:
+    _HTTPX_OK = False
+
 
 class MiMoProvider(BaseProvider):
-    """MiMo LLM provider."""
+    """MiMo LLM provider — real httpx implementation."""
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None, model: str | None = None, is_free: bool = False):
-        self._api_key = api_key
-        self._base_url = base_url or "https://api.mi-mo.ai"
+    DEFAULT_TIMEOUT = 60
+    DEFAULT_MAX_TOKENS = 4096
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
+        is_free: bool = False,
+        timeout: int = DEFAULT_TIMEOUT,
+    ):
+        self._api_key = api_key or os.environ.get("MIMO_API_KEY", "")
+        self._base_url = (base_url or "https://api.mi-mo.ai").rstrip("/")
         self._model = model or "mi-mo-v2.5"
         self._is_free = is_free
         self._priority = 1 if is_free else 3
         self._intelligence = 0.74 if is_free else 0.82
         self._latency = 900 if is_free else 1200
         self._cost = 0.0 if is_free else 0.42
+        self._timeout = timeout
 
     @property
     def name(self) -> str:
@@ -55,12 +76,56 @@ class MiMoProvider(BaseProvider):
         return True
 
     def is_available(self) -> bool:
-        return True if self._is_free else bool(self._api_key)
+        return True if self._is_free else (bool(self._api_key) and _HTTPX_OK)
 
     def call(self, **kwargs: Any) -> Any:
         prompt = kwargs.get("prompt", "")
+        system = kwargs.get("system", "You are a helpful assistant.")
+        max_tokens = kwargs.get("output_tokens") or kwargs.get("max_tokens") or self.DEFAULT_MAX_TOKENS
+        temperature = kwargs.get("temperature", 0.2)
+        messages = kwargs.get("messages") or [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+
+        # Fallback: if no API key and free mode, return stub response
+        if not self._api_key and self._is_free:
+            return {
+                "choices": [{"message": {"content": f"MiMo free stub: {prompt[:80]}"}}],
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+                "model": self._model,
+                "latency_ms": 0,
+            }
+
+        if not _HTTPX_OK:
+            raise RuntimeError("MiMo: httpx not installed")
+
+        url = f"{self._base_url}/v1/chat/completions"
+        t0 = time.perf_counter()
+        resp = httpx.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": self._model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+            },
+            timeout=self._timeout,
+        )
+        latency = int((time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+        data = resp.json()
+        self._latency = latency
         return {
-            "choices": [{"message": {"content": f"MiMo placeholder response: {prompt[:80]}"}}],
-            "usage": {"input_tokens": kwargs.get("input_tokens", 0), "output_tokens": kwargs.get("output_tokens", 0)},
-            "model": self._model,
+            "choices": data.get("choices", []),
+            "usage": {
+                "input_tokens": data.get("usage", {}).get("prompt_tokens", 0),
+                "output_tokens": data.get("usage", {}).get("completion_tokens", 0),
+            },
+            "model": data.get("model", self._model),
+            "latency_ms": latency,
         }

@@ -483,5 +483,91 @@ def init(path):
     console.print(f"[green]Config initialized at[/green] {config_path}")
 
 
+@main.command()
+def doctor():
+    """Validate Razor Agent environment and configuration."""
+    import os
+    import shutil
+    from rich.table import Table
+
+    checks: list[tuple[str, bool, str]] = []
+
+    # 1. Python version
+    py_ok = sys.version_info >= (3, 11)
+    checks.append(("Python >= 3.11", py_ok, f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"))
+
+    # 2. Required env vars
+    env_vars = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FREEMODEL_API_KEY", "MIMO_API_KEY"]
+    found_any = False
+    for ev in env_vars:
+        val = os.environ.get(ev)
+        if val:
+            found_any = True
+            checks.append((f"Env: {ev}", True, f"set ({len(val)} chars)"))
+    if not found_any:
+        checks.append(("Env: any LLM API key", False, "none found"))
+
+    # 3. Disk space
+    stat = shutil.disk_usage("/")
+    free_gb = stat.free / (1024 ** 3)
+    disk_ok = free_gb > 1.0
+    checks.append(("Disk space > 1 GB", disk_ok, f"{free_gb:.1f} GB free"))
+
+    # 4. Database writable
+    from razor.storage.backend import Backend
+    try:
+        db = Backend()
+        with db.write() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS _doctor_check (id INTEGER)")
+            conn.execute("DROP TABLE IF EXISTS _doctor_check")
+        checks.append(("Database writable", True, "OK"))
+    except Exception as e:
+        checks.append(("Database writable", False, str(e)[:60]))
+
+    # 5. httpx available
+    try:
+        import httpx  # noqa: F401
+        checks.append(("httpx installed", True, "OK"))
+    except ImportError:
+        checks.append(("httpx installed", False, "pip install httpx"))
+
+    # 6. Provider availability
+    from razor.providers.factory import ProviderFactory
+    try:
+        providers = ProviderFactory.from_env()
+        avail = [p for p in providers if p.is_available()]
+        checks.append(("LLM providers", len(avail) > 0, f"{len(avail)}/{len(providers)} available"))
+    except Exception as e:
+        checks.append(("LLM providers", False, str(e)[:60]))
+
+    # 7. Notifications
+    try:
+        from razor.notifications.dispatch import list_configured
+        platform_status = list_configured()
+        configured = {k: v for k, v in platform_status.items() if v}
+        checks.append(("Notifications", len(configured) > 0, f"{len(configured)} configured"))
+    except Exception:
+        checks.append(("Notifications", False, "not configured"))
+
+    # Print results
+    table = Table(title="Razor Agent Doctor")
+    table.add_column("Check", style="cyan")
+    table.add_column("Status", justify="center")
+    table.add_column("Detail", style="dim")
+
+    all_ok = True
+    for name, ok, detail in checks:
+        icon = CHECK if ok else CROSS
+        if not ok:
+            all_ok = False
+        table.add_row(name, icon, detail)
+
+    console.print(table)
+    if all_ok:
+        console.print("\n[green bold]All checks passed. Razor Agent is healthy.[/green bold]")
+    else:
+        console.print("\n[yellow bold]Some checks failed. Review the issues above.[/yellow bold]")
+
+
 if __name__ == "__main__":
     main()
