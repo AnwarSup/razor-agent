@@ -29,6 +29,35 @@ Razor Agent routes each task through the cheapest reliable execution path, then 
 - **RazorReplay** — Trace replay for debugging and regression testing.
 - **Multi-tenant SaaS** — Tenant-isolated execution, API keys, quota, webhooks.
 
+## Provider Setup
+
+Before running Razor Agent, configure at least one LLM provider. Razor supports any OpenAI-compatible endpoint.
+
+1. Create `~/.config/razor/providers.env`:
+
+```bash
+mkdir -p ~/.config/razor
+cp razor/templates/blank/providers.env ~/.config/razor/providers.env
+```
+
+2. Edit `providers.env` and set a real API key for at least one provider:
+
+```bash
+nano ~/.config/razor/providers.env
+# Set your actual API key — the template contains placeholder values
+```
+
+3. Verify registration:
+
+```bash
+razor providers
+# Output must show at least one "Available: yes" before proceeding
+```
+
+> **Do not run `razor run` until at least one provider shows `Available: yes`.**
+
+---
+
 ## Quick Start
 
 ```bash

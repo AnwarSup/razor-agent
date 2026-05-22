@@ -1,34 +1,17 @@
-# secrets
-.env
-.env.*
-credentials/
-secrets/
-private/
-*.pem
-*.key
-id_*
-*.p12
-*.pfx
-*token*
-*cookies*
-
-# runtime state
-*.db
-*.sqlite
-*.sqlite3
-*.log
-logs/
-.cache/
-.pytest_cache/
+# Razor Agent .gitignore
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.log
+.env
+.razorrc
+config.yaml
+providers.env
+.downloaded_payloads/
+tmp/
+*.tmp
 
-# env/build
-.venv/
-venv/
-node_modules/
-dist/
-build/
-.DS_Store
-.idea/
-.vscode/
