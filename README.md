@@ -58,7 +58,7 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 | Budget-aware routing | No | No | **Cost ceiling enforcement** |
 | Policy-bounded autonomy | No | No | **Governance guardrails** |
 | Self-repair (RazorHeal) | No | No | **Auto-fix degraded skills** |
-| Multi-tenant SaaS | No | No | **Tenant isolation + API keys** |
+| Multi-tenant SaaS | No | No | *Coming soon* |
 | Execution audit trail | No | Partial | **Proof + Replay** |
 | Context compression | No | No | **RazorCut (pre-call)** |
 | Token reuse (delta) | No | No | **RazorDelta (cache diff)** |
@@ -90,8 +90,6 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 - Per-mode input/output token ceilings
 - Cache/delta reuse before repeated calls
 - Premium escalation gate after compression
-
-**Multi-tenant SaaS** — Tenant-isolated execution with API keys, quotas, and webhooks. Each tenant gets their own memory space, budget, and skill library.
 
 **Notifications** — Multi-platform alerts (Telegram, WhatsApp, WeChat Work). Pipe any output to any channel.
 
@@ -447,7 +445,7 @@ mypy razor/
 - [x] RazorDelta token reuse
 - [x] Skill crystallization
 - [x] RazorHeal self-repair
-- [x] Multi-tenant SaaS gateway
+- [ ] Multi-tenant SaaS gateway (beta)
 - [x] FastAPI dashboard
 - [x] CI pipeline (ruff + pytest)
 - [x] Notification system (TG/WA/WeChat)
