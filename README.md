@@ -179,21 +179,21 @@ python -m razor.api.server
 flowchart TD
     A[User Input] --> B[Intake: TaskEnvelope]
     B --> C{Skill Match?}
-    C -->|Yes| D[ProceduralExecutor — FREE]
-    C --> No| E[RazorDelta — reuse cache]
-    E --> F[RazorCut — compress context]
-    F --> G[SmartRouter — cheapest provider]
-    G --> H[Policy Gate — RazorGuard]
+    C -->|Yes| D[ProceduralExecutor - FREE]
+    C -->|No| E[RazorDelta - reuse cache]
+    E --> F[RazorCut - compress context]
+    F --> G[SmartRouter - cheapest provider]
+    G --> H[Policy Gate - RazorGuard]
     H -->|Denied| I[Return blocked]
-    H -->|Approved| J[AgentRunner — LLM call]
-    J --> K[Verification — StrictValidator]
-    K --> L[RazorProof — trace bundle]
-    L --> M[RazorBench — record perf]
+    H -->|Approved| J[AgentRunner - LLM call]
+    J --> K[Verification - StrictValidator]
+    K --> L[RazorProof - trace bundle]
+    L --> M[RazorBench - record perf]
     M --> N{Repeatable?}
-    N -->|3+ successes| O[SkillCrystallizer — mint skill]
-    N -->|Not yet| P[Episodic Store — save trace]
+    N -->|3+ successes| O[SkillCrystallizer - mint skill]
+    N -->|Not yet| P[Episodic Store - save trace]
     O --> P
-    P --> Q[RazorHeal — repair if degraded]
+    P --> Q[RazorHeal - repair if degraded]
 ```
 
 ### Execution Modes
