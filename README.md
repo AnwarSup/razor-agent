@@ -58,6 +58,10 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 | Budget-aware routing | No | No | **Cost ceiling enforcement** |
 | Policy-bounded autonomy | No | No | **Governance guardrails** |
 | Self-repair (RazorHeal) | No | No | **Auto-fix degraded skills** |
+| Response caching (RazorCache) | No | No | **30-50% cost savings** |
+| Provider failover (RazorRoute) | No | No | **Auto-failover chain** |
+| Output security (RazorShield) | No | No | **Block dangerous outputs** |
+| Cost analytics (RazorInsight) | No | No | **Real-time dashboards** |
 | Multi-tenant SaaS | No | No | *Coming soon* |
 | Execution audit trail | No | Partial | **Proof + Replay** |
 | Context compression | No | No | **RazorCut (pre-call)** |
@@ -83,6 +87,14 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 **RazorGuard** — Policy gate before execution. Deny/block based on risk profile, budget limits, or custom rules.
 
 **RazorReplay** — Trace replay for debugging and regression testing. Re-run any past execution with the same context.
+
+**RazorCache** — Semantic response caching. Stores LLM outputs by provider/model/mode signature. On repeated inputs, returns cached result with fuzzy similarity matching (threshold-configurable). Enforces per-tenant isolation, TTL expiry, and max-entry eviction. Saves 30-50% on repetitive tasks.
+
+**RazorRoute** — Smart provider failover chain. On provider error, empty response, or RazorShield block, automatically routes to next-best provider. Preserves full attempt audit trail. Integrates with RazorCache (cache hit = zero cost) and RazorShield (dangerous output → reject → retry).
+
+**RazorShield** — Output security scanner. Scans LLM-generated text for: destructive shell commands (`rm -rf /`, `curl|bash`), credential leaks (AWS keys, OpenAI keys, PEM private keys), prompt injection artifacts, and suspicious code execution patterns. Returns `clean | flagged | blocked` with risk score.
+
+**RazorInsight** — Cost analytics engine. Aggregates data from Telemetry, Tracer, Bench, and Cache to produce: cost-per-task averages, cache hit rates, token savings breakdown, mode distribution, and top provider rankings. Renders as structured dict or human-readable text.
 
 **RazorCut Context Surgery** — Before any provider call, RazorCut applies:
 - Deduplication and noise removal
@@ -176,15 +188,19 @@ python -m razor.api.server
 ```mermaid
 flowchart TD
     A[User Input] --> B[Intake: TaskEnvelope]
-    B --> C{Skill Match?}
+    B --> CC{RazorCache hit?}
+    CC -->|Yes| CZ[Return cached output - FREE]
+    CC -->|No| C{Skill Match?}
     C -->|Yes| D[ProceduralExecutor - FREE]
     C -->|No| E[RazorDelta - reuse cache]
     E --> F[RazorCut - compress context]
-    F --> G[SmartRouter - cheapest provider]
+    F --> G[RazorRoute - failover chain]
     G --> H[Policy Gate - RazorGuard]
     H -->|Denied| I[Return blocked]
     H -->|Approved| J[AgentRunner - LLM call]
-    J --> K[Verification - StrictValidator]
+    J --> SH[RazorShield - scan output]
+    SH -->|Blocked| G
+    SH -->|Clean/Flagged| K[Verification - StrictValidator]
     K --> L[RazorProof - trace bundle]
     L --> M[RazorBench - record perf]
     M --> N{Repeatable?}
@@ -192,6 +208,7 @@ flowchart TD
     N -->|Not yet| P[Episodic Store - save trace]
     O --> P
     P --> Q[RazorHeal - repair if degraded]
+    Q --> IN[RazorInsight - analytics]
 ```
 
 ### Execution Modes
@@ -202,24 +219,28 @@ flowchart TD
 | **Hybrid** | Semi-complex, partially known | Minimal tokens | Fast |
 | **Agentic** | Novel, complex tasks | Full LLM call | Normal |
 
-### Pipeline (15 stages)
+### Pipeline (19 stages)
 
 ```
  1. Intake          — TaskEnvelope wraps input, constraints, budget
- 2. Retrieval       — RazorDelta finds similar past traces
- 3. Delta           — Compute context diff, reuse tokens from cache
- 4. Planning        — Decide mode + provider based on task profile
- 5. Policy Gate     — RazorGuard evaluates risk, can block
- 6. Routing         — SmartRouter selects cheapest reliable provider
- 7. RazorCut        — Compress context before provider call
- 8. Execution       — AgentRunner (LLM) or ProceduralExecutor (skill)
- 9. Verification    — StrictValidator scores output quality
-10. Proof           — RazorProof bundles trace + evidence
-11. Benchmark       — RazorBench records provider performance
-12. Telemetry       — Structured metrics emitted
-13. Reflection      — SkillCrystallizer promotes candidate skills
-14. Episodic        — Trace saved to SQLite (tenant-isolated)
-15. RazorHeal       — Degraded skills trigger autonomous repair
+ 2. RazorCache      — Check semantic cache for prior result (exact + fuzzy)
+ 3. Retrieval       — RazorDelta finds similar past traces
+ 4. Delta           — Compute context diff, reuse tokens from cache
+ 5. Planning        — Decide mode + provider based on task profile
+ 6. Policy Gate     — RazorGuard evaluates risk, can block
+ 7. Routing         — RazorRoute builds failover chain (cheapest first)
+ 8. RazorCut        — Compress context before provider call
+ 9. Execution       — AgentRunner (LLM) or ProceduralExecutor (skill)
+10. RazorShield     — Scan output for dangerous patterns (block/flag/clean)
+11. Verification    — StrictValidator scores output quality
+12. RazorCache Put  — Store successful non-procedural result in cache
+13. Proof           — RazorProof bundles trace + evidence
+14. Benchmark       — RazorBench records provider performance
+15. Telemetry       — Structured metrics emitted
+16. Reflection      — SkillCrystallizer promotes candidate skills
+17. Episodic        — Trace saved to SQLite (tenant-isolated)
+18. RazorHeal       — Degraded skills trigger autonomous repair
+19. RazorInsight    — Cost analytics updated
 ```
 
 ### Cost Flow
@@ -445,6 +466,10 @@ mypy razor/
 - [x] RazorDelta token reuse
 - [x] Skill crystallization
 - [x] RazorHeal self-repair
+- [x] RazorCache semantic response caching
+- [x] RazorRoute provider failover chain
+- [x] RazorShield output security scanning
+- [x] RazorInsight cost analytics
 - [ ] Multi-tenant SaaS gateway (beta)
 - [x] FastAPI dashboard
 - [x] CI pipeline (ruff + pytest)

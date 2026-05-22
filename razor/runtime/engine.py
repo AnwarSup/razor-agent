@@ -8,6 +8,10 @@ from typing import Any
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
 from razor.runtime.executor import ExecutionResult, ProceduralExecutor, AgentRunner
 from razor.runtime.router import SmartRouter
+from razor.runtime.route import RazorRoute
+from razor.runtime.cache import RazorCache
+from razor.security.shield import RazorShield
+from razor.observability.insight import RazorInsight
 from razor.policy.engine import PolicyEngine
 from razor.memory.procedural import SkillRegistry
 from razor.memory.episodic import EpisodicStore
@@ -73,6 +77,15 @@ class ExecutionEngine:
             stability_threshold=getattr(config, "memory", None) and getattr(config.memory, "skill_stability_threshold", 0.85) or 0.85,
         )
         self.heal = RazorHeal(self)
+        # --- New core: RazorCache, RazorShield, RazorRoute, RazorInsight ---
+        self.cache = RazorCache()
+        self.shield = RazorShield()
+        self.razor_route = RazorRoute(
+            self.provider_registry, shield=self.shield, cache=self.cache
+        )
+        self.insight = RazorInsight(
+            self.tracer, self.telemetry, bench=self.bench, cache=self.cache
+        )
 
     def compose(self, envelope) -> "ComposeResult":
         """Decompose and execute a multi-step task."""
@@ -157,9 +170,48 @@ class ExecutionEngine:
             status="ok" if not route.is_fallback else "fallback",
         )
 
+        # RazorCache early hit (non-procedural modes only)
+        tenant_id = getattr(self, "_current_tenant_id", "system")
+        cache_hit = None
+        if plan.mode != "procedural" and self.cache:
+            signature = RazorCache.make_signature(route.provider, route.model, plan.mode)
+            cache_hit = self.cache.lookup(
+                signature=signature, input_text=envelope.user_input, tenant_id=tenant_id
+            )
+
         # --- Execute ---
         result: ExecutionResult
-        if plan.mode == "procedural":
+        if cache_hit:
+            result = ExecutionResult(
+                task_id=envelope.task_id,
+                trace_id=envelope.trace_id,
+                status="completed",
+                mode_used=plan.mode,
+                artifacts=[{"type": "cached_output", "content": cache_hit.output}],
+                summary=cache_hit.output,
+                provider_used=cache_hit.provider,
+                model_used=cache_hit.model,
+                latency_ms=0,
+                verification={"status": "passed", "checks": ["cache_hit"]},
+                route_reason=f"RazorCache hit (score={cache_hit.score:.2f})",
+                saved_tokens_estimate=cache_hit.saved_tokens,
+                saved_cost_estimate_usd=cache_hit.saved_cost_usd,
+                metadata={
+                    "cache": {
+                        "hit": True,
+                        "score": cache_hit.score,
+                        "cached_at": cache_hit.cached_at,
+                        "provider": cache_hit.provider,
+                        "model": cache_hit.model,
+                    }
+                },
+            )
+            self._emit(
+                "cache", envelope.trace_id, envelope.task_id,
+                status="hit", score=cache_hit.score,
+                provider=cache_hit.provider, model=cache_hit.model,
+            )
+        elif plan.mode == "procedural":
             result = self.procedural_executor.run(envelope, plan)
         else:
             provider = self.provider_registry.get(route.provider)
@@ -175,6 +227,49 @@ class ExecutionEngine:
             else:
                 self.agent_runner = AgentRunner(provider, self.tool_registry, sandbox=self.sandbox)
                 result = self.agent_runner.run(envelope, plan)
+                # RazorShield passive scan on non-procedural outputs
+                if self.shield and result.summary:
+                    shield_report = self.shield.scan(result.summary)
+                    result.metadata["shield"] = {
+                        "status": shield_report.status,
+                        "risk_score": shield_report.risk_score,
+                        "finding_count": len(shield_report.findings),
+                    }
+                    if shield_report.status == "blocked":
+                        result.status = "blocked"
+                        result.failure = {
+                            "reason": "shield_blocked_output",
+                            "shield": {
+                                "status": shield_report.status,
+                                "risk_score": shield_report.risk_score,
+                                "findings": shield_report.findings,
+                            },
+                        }
+                        result.summary = "Output blocked by RazorShield"
+
+        # RazorCache store on miss (only for successful non-procedural results)
+        if (
+            self.cache
+            and not cache_hit
+            and result.status == "completed"
+            and result.summary
+            and result.provider_used
+            and result.provider_used != "procedural"
+        ):
+            sig = RazorCache.make_signature(
+                result.provider_used, result.model_used, plan.mode
+            )
+            self.cache.put(
+                signature=sig,
+                input_text=envelope.user_input,
+                output=result.summary,
+                provider=result.provider_used,
+                model=result.model_used,
+                cost_usd=result.cost_estimate_usd,
+                tokens_used=result.token_usage.get("input", 0)
+                + result.token_usage.get("output", 0),
+                tenant_id=tenant_id,
+            )
 
         # Inject route metadata into result
         result.provider_used = result.provider_used or route.provider
