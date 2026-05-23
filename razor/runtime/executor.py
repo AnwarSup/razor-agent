@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import shlex
 from dataclasses import dataclass, field
 from typing import Any
@@ -169,6 +171,8 @@ class AgentRunner:
         total_output_tokens = 0
         total_cost = 0.0
         final_status = "failed"
+        tool_calls: list[dict[str, Any]] = []
+        tool_feedback: list[str] = []
 
         for step in range(max_steps):
             step_env = copy.deepcopy(envelope)
@@ -184,6 +188,11 @@ class AgentRunner:
                 break
             all_content.append(step_res.summary)
 
+            calls = self._execute_tool_calls_from_text(step_res.summary)
+            if calls:
+                tool_calls.extend(calls)
+                tool_feedback = [self._format_tool_feedback(call) for call in calls]
+
             if "DONE" in step_res.summary or step_res.status == "failed" or step == max_steps - 1:
                 final_status = step_res.status
                 break
@@ -192,6 +201,7 @@ class AgentRunner:
             current_input = (
                 f"{envelope.user_input}"
                 f"{NL}[Step {step + 1} Output]: {step_res.summary}"
+                f"{NL}[Tool Results]: {json.dumps(tool_feedback, default=str)}"
                 f"{NL}What is the next step?"
             )
 
@@ -204,7 +214,7 @@ class AgentRunner:
             status=final_status,
             mode_used=plan.mode,
             artifacts=[{"type": "agent_loop", "steps": len(all_content), "content": combined_summary}],
-            tool_calls=[],
+            tool_calls=tool_calls,
             token_usage={"input": total_input_tokens, "output": total_output_tokens, "cached_read": 0, "cached_write": 0},
             cost_estimate_usd=total_cost,
             latency_ms=0,
@@ -365,8 +375,71 @@ class AgentRunner:
             parts.append("memory_notes=" + str(retrieval["semantic_notes"]))
         if retrieval.get("session_context"):
             parts.append("session_history=" + str(retrieval["session_context"]))
+        if self.tools and self.tools.list():
+            parts.append("available_tools=" + json.dumps(self.tools.describe(), default=str))
+            parts.append(
+                "tool_protocol=When a tool is needed, emit one line exactly: "
+                "TOOL_CALL: <tool_name> {\"arg\": \"value\"}. "
+                "After receiving tool results, continue reasoning and emit DONE when complete."
+            )
         parts.append("user_input=" + str(envelope.user_input))
         return "\n".join(parts)
+
+    def _extract_tool_calls(self, text: str) -> list[dict[str, Any]]:
+        """Parse TOOL_CALL lines from model text.
+
+        Supported line format:
+          TOOL_CALL: tool_name {"arg": "value"}
+        """
+        calls: list[dict[str, Any]] = []
+        pattern = re.compile(r"^\s*TOOL_CALL:\s*([A-Za-z0-9_.:-]+)\s*(.*)$")
+        for line in text.splitlines():
+            match = pattern.match(line.strip())
+            if not match:
+                continue
+            name = match.group(1)
+            raw_args = match.group(2).strip()
+            if not raw_args:
+                calls.append({"tool": name, "args": {}})
+                continue
+            try:
+                args = json.loads(raw_args)
+                if not isinstance(args, dict):
+                    raise ValueError("tool args must be a JSON object")
+                calls.append({"tool": name, "args": args})
+            except Exception as e:
+                calls.append({"tool": name, "args": {}, "status": "failed", "error": f"invalid_tool_json: {e}"})
+        return calls
+
+    def _execute_tool_calls_from_text(self, text: str) -> list[dict[str, Any]]:
+        """Execute parsed TOOL_CALL lines via ToolRegistry."""
+        calls = self._extract_tool_calls(text)
+        if not calls:
+            return []
+        executed: list[dict[str, Any]] = []
+        for call in calls:
+            if call.get("status") == "failed":
+                executed.append(call)
+                continue
+            if not self.tools:
+                executed.append({**call, "status": "failed", "error": "tool_registry_not_configured"})
+                continue
+            result = self.tools.call(call["tool"], call.get("args", {}))
+            executed.append({
+                **call,
+                "status": "ok" if result.get("ok") else "failed",
+                "output": result.get("output"),
+                "error": result.get("error"),
+            })
+        return executed
+
+    def _format_tool_feedback(self, call: dict[str, Any]) -> str:
+        return json.dumps({
+            "tool": call.get("tool"),
+            "status": call.get("status"),
+            "output": call.get("output"),
+            "error": call.get("error"),
+        }, default=str)
 
     def _extract_content(self, response: Any) -> str:
         try:
