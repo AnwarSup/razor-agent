@@ -67,6 +67,12 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 | Context compression | No | No | **RazorCut (pre-call)** |
 | Token reuse (delta) | No | No | **RazorDelta (cache diff)** |
 | Per-task benchmarking | No | No | **RazorBench** |
+| MCP Support | No | Yes | **stdio + HTTP** |
+| Streaming API | Yes | No | **SSE real-time** |
+| Agent-to-Agent (A2A) | No | No | **Full protocol** |
+| Skill Marketplace | No | No | **Publish, search, rate** |
+| Semantic Cache | No | No | **TF-IDF 3-tier** |
+| Cost Predictor | No | No | **Pre-execution estimate** |
 
 ---
 
@@ -482,6 +488,14 @@ mypy razor/
 - [x] RazorHeal validation harness — 8 checks, API endpoint
 - [x] Web dashboard — HTML SPA, 7 tabs
 - [x] Plugin system (razor/plugins/loader.py)
+- [x] MCP (Model Context Protocol) client — stdio + HTTP transport
+- [x] Streaming responses — SSE endpoint for real-time execution
+- [x] RazorReplay enhanced — export bundles, diff, step-through
+- [x] Cost Predictor — predict cost before execution with history matching
+- [x] A2A Protocol — agent-to-agent communication (Google A2A)
+- [x] Skill Marketplace — publish, search, rate, download, import/export
+- [x] Semantic Cache — TF-IDF cosine similarity (3-tier: exact/semantic/fuzzy)
+- [x] File Watcher — hot-reload skills and plugins without restart
 
 ---
 

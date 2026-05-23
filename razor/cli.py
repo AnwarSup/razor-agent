@@ -695,5 +695,227 @@ def skill_gallery(ctx, status_filter):
     console.print(f"\n[bold]Total: {len(rows)} skills[/bold] ({summary})")
 
 
+@main.group()
+def mcp():
+    """MCP (Model Context Protocol) commands."""
+    pass
+
+
+@mcp.command("connect")
+@click.argument("name")
+@click.argument("command", nargs=-1, required=True)
+@click.pass_context
+def mcp_connect(ctx, name, command):
+    """Connect to an MCP server via stdio."""
+    from razor.mcp import MCPClient
+    client = MCPClient()
+    success = client.connect_stdio(name, list(command))
+    if success:
+        tools = client.list_tools()
+        console.print(f"[green]Connected to MCP server '{name}'[/green]")
+        table = Table(title=f"MCP Tools from {name}")
+        table.add_column("Tool", style="cyan")
+        table.add_column("Description", style="dim")
+        for t in tools:
+            table.add_row(t.name, t.description[:60])
+        console.print(table)
+    else:
+        console.print(f"[red]Failed to connect to MCP server '{name}'[/red]")
+
+
+@mcp.command("list")
+def mcp_list():
+    """List discovered MCP tools."""
+    from razor.mcp import MCPClient
+    client = MCPClient()
+    tools = client.list_tools()
+    if not tools:
+        console.print("[dim]No MCP tools connected. Use 'razor mcp connect' first.[/dim]")
+        return
+    table = Table(title="MCP Tools")
+    table.add_column("Name", style="cyan")
+    table.add_column("Server", style="magenta")
+    table.add_column("Description", style="dim")
+    for t in tools:
+        table.add_row(t.name, t.server_name, t.description[:60])
+    console.print(table)
+
+
+@main.group()
+def a2a():
+    """A2A (Agent-to-Agent) protocol commands."""
+    pass
+
+
+@a2a.command("discover")
+@click.argument("url")
+def a2a_discover(url):
+    """Discover an A2A agent at the given URL."""
+    from razor.a2a import A2AClient
+    client = A2AClient()
+    card = client.discover(url)
+    if card:
+        console.print(Panel(
+            f"[bold]{card.name}[/bold]\n"
+            f"{card.description}\n"
+            f"Version: {card.version}\n"
+            f"Skills: {len(card.skills)}\n"
+            f"Capabilities: {card.capabilities}",
+            title="A2A Agent Card",
+            border_style="cyan",
+        ))
+    else:
+        console.print(f"[red]No A2A agent found at {url}[/red]")
+
+
+@a2a.command("send")
+@click.argument("url")
+@click.argument("message")
+def a2a_send(url, message):
+    """Send a task to a remote A2A agent."""
+    from razor.a2a import A2AClient
+    client = A2AClient()
+    with console.status("[cyan]Sending task to remote agent...[/cyan]"):
+        task = client.send_task(url, message)
+    if task:
+        status_color = {"completed": "green", "failed": "red", "working": "yellow"}.get(task.status, "white")
+        console.print(Panel(
+            f"[bold]Task ID:[/bold] {task.task_id}\n"
+            f"[bold]Status:[/bold] [{status_color}]{task.status}[/{status_color}]\n"
+            f"[bold]Artifacts:[/bold] {len(task.artifacts)}",
+            title="A2A Task Result",
+            border_style=status_color,
+        ))
+    else:
+        console.print("[red]Failed to send task[/red]")
+
+
+@main.group()
+def market():
+    """Skill marketplace commands."""
+    pass
+
+
+@market.command("list")
+@click.option("--limit", "-n", default=20, help="Max results")
+def market_list(limit):
+    """List all marketplace skills."""
+    from razor.skills.marketplace import SkillMarketplace
+    mp = SkillMarketplace()
+    entries = mp.list_all(limit=limit)
+    if not entries:
+        console.print("[dim]Marketplace is empty. Publish a skill first.[/dim]")
+        return
+    table = Table(title="Skill Marketplace")
+    table.add_column("ID", style="dim")
+    table.add_column("Name", style="cyan")
+    table.add_column("Author", style="magenta")
+    table.add_column("Version", style="green")
+    table.add_column("Downloads", style="yellow")
+    table.add_column("Rating", style="blue")
+    for e in entries:
+        stars = "\u2605" * int(e.rating) + "\u2606" * (5 - int(e.rating))
+        table.add_row(e.skill_id[:20], e.name[:30], e.author, e.version, str(e.downloads), stars)
+    console.print(table)
+    stats = mp.stats()
+    console.print(f"\n[bold]{stats['total_skills']} skills | {stats['total_downloads']} downloads | avg {stats['average_rating']}\u2605[/bold]")
+
+
+@market.command("search")
+@click.argument("query")
+def market_search(query):
+    """Search marketplace for skills."""
+    from razor.skills.marketplace import SkillMarketplace
+    mp = SkillMarketplace()
+    results = mp.search(query)
+    if not results:
+        console.print(f"[dim]No skills found for '{query}'[/dim]")
+        return
+    for r in results:
+        console.print(f"  [cyan]{r.name}[/cyan] by {r.author} — {r.description[:60]}")
+
+
+@market.command("export")
+@click.argument("skill_id")
+@click.option("--author", default="razor-dev")
+@click.option("--output", "-o", type=click.Path())
+def market_export(skill_id, author, output):
+    """Export a skill to a JSON bundle."""
+    from razor.skills.marketplace import SkillMarketplace
+    mp = SkillMarketplace()
+    bundle = mp.get(skill_id)
+    if not bundle:
+        console.print(f"[red]Skill '{skill_id}' not found[/red]")
+        return
+    json_str = mp.to_json(bundle)
+    if output:
+        Path(output).write_text(json_str)
+        console.print(f"[green]Exported to {output}[/green]")
+    else:
+        console.print(json_str)
+
+
+@market.command("stats")
+def market_stats():
+    """Show marketplace statistics."""
+    from razor.skills.marketplace import SkillMarketplace
+    mp = SkillMarketplace()
+    stats = mp.stats()
+    console.print(Panel(
+        f"[bold]Total Skills:[/bold] {stats['total_skills']}\n"
+        f"[bold]Total Downloads:[/bold] {stats['total_downloads']}\n"
+        f"[bold]Average Rating:[/bold] {stats['average_rating']}\u2605",
+        title="Marketplace Stats",
+        border_style="green",
+    ))
+
+
+@main.command()
+@click.argument("task")
+@click.pass_context
+def predict(ctx, task):
+    """Predict task cost before execution."""
+    from razor.cost.predictor import CostPredictor
+    predictor = CostPredictor()
+    estimate = predictor.predict(task)
+    savings_pct = (estimate.savings_vs_premium / max(0.001, estimate.estimated_cost_usd + estimate.savings_vs_premium)) * 100
+    body = (
+        f"[bold]Task:[/bold] {task[:80]}\n"
+        f"[bold]Est. Input Tokens:[/bold] {estimate.estimated_input_tokens}\n"
+        f"[bold]Est. Output Tokens:[/bold] {estimate.estimated_output_tokens}\n"
+        f"[bold]Est. Cost:[/bold] ${estimate.estimated_cost_usd:.6f}\n"
+        f"[bold]Est. Latency:[/bold] {estimate.estimated_latency_ms:.0f}ms\n"
+        f"[bold]Confidence:[/bold] {estimate.confidence:.0%}\n"
+        f"[bold]Based on:[/bold] {estimate.based_on_runs} similar runs\n"
+        f"[bold]Recommended Mode:[/bold] {estimate.recommended_mode}\n"
+        f"[bold]Recommended Provider:[/bold] {estimate.recommended_provider}\n"
+        f"[bold]Savings vs Premium:[/bold] ${estimate.savings_vs_premium:.6f} ({savings_pct:.0f}%)"
+    )
+    console.print()
+    console.print(Panel(body, title="Cost Prediction", border_style="yellow"))
+
+
+@main.command()
+@click.pass_context
+def watch(ctx):
+    """Start file watcher for hot-reload of skills and plugins."""
+    from razor.plugins.watcher import SkillReloader
+    engine_obj = ctx.obj["engine"]
+    reloader = SkillReloader(engine_obj.skill_loader)
+    reloader.start()
+    console.print("[green]File watcher started. Monitoring skill directories...[/green]")
+    console.print("[dim]Press Ctrl+C to stop[/dim]")
+    try:
+        while True:
+            import time as _t
+            _t.sleep(1)
+            status = reloader.status()
+            if status["recent_events"] > 0:
+                console.print(f"[cyan]Reloaded {status['reload_count']} times ({status['recent_events']} events)[/cyan]")
+    except KeyboardInterrupt:
+        reloader.stop()
+        console.print("[yellow]File watcher stopped.[/yellow]")
+
+
 if __name__ == "__main__":
     main()
