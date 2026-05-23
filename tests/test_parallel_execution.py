@@ -13,7 +13,6 @@ from __future__ import annotations
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from unittest.mock import patch
 
 import pytest
 
@@ -56,10 +55,9 @@ class TestEngineThreadSafety:
             env = _make_envelope(tenant_id=tid, user_input=f"task for {tid}")
             result = engine.run(env)
             # The episodic metadata should carry the correct tenant_id
-            meta = result.metadata or {}
             # Also check that no _current_tenant_id attribute leaked
             if hasattr(engine, "_current_tenant_id"):
-                errors.append(f"Shared _current_tenant_id still exists on engine")
+                errors.append("Shared _current_tenant_id still exists on engine")
             return tid, result
 
         with ThreadPoolExecutor(max_workers=4) as pool:

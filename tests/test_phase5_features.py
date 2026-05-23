@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import tempfile
 import threading
 import time
 
-import pytest
 
 # Add project root
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -282,7 +280,7 @@ class TestAsyncTaskQueue:
             q.shutdown()
 
     def test_stats(self):
-        from razor.workers.queue import AsyncTaskQueue, TaskStatus
+        from razor.workers.queue import AsyncTaskQueue
 
         q = AsyncTaskQueue(max_workers=4)
         try:

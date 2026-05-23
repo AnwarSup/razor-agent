@@ -166,7 +166,8 @@ class HealHarness:
         """Verify cache operations."""
         try:
             from razor.runtime.cache import RazorCache
-            import tempfile, os
+            import tempfile
+            import os
             db_path = os.path.join(tempfile.mkdtemp(), "heal_cache.db")
             cache = RazorCache(db_path)
             cache.put("heal_sig", "test input", "test output", provider="heal")
@@ -195,7 +196,8 @@ class HealHarness:
 
     def _check_thread_safety(self) -> HealCheck:
         """Verify concurrent access safety."""
-        import tempfile, os
+        import tempfile
+        import os
         try:
             from razor.runtime.cache import RazorCache
             db_path = os.path.join(tempfile.mkdtemp(), "heal_thread.db")
@@ -226,7 +228,6 @@ class HealHarness:
     def _check_memory(self) -> HealCheck:
         """Check memory usage."""
         try:
-            import os
             # Read /proc/self/status for memory info
             with open("/proc/self/status") as f:
                 for line in f:

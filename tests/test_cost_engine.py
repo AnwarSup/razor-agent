@@ -125,7 +125,7 @@ class TestRazorCutEngine:
     def test_cache_hit_adds_tokens_saved_to_raw_savings(self):
         task = "Repeat for savings"
         context = "long context " * 200
-        first = self.engine.prepare(task=task, raw_context=context, mode="agentic", provider=DummyProvider())
+        self.engine.prepare(task=task, raw_context=context, mode="agentic", provider=DummyProvider())
         second = self.engine.prepare(task=task, raw_context=context, mode="agentic", provider=DummyProvider())
         assert second.cache_hit is True
         # Cache hit path counts cached-context tokens saved into raw_tokens.

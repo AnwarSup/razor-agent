@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from razor.runtime.sandbox import SubprocessRunner, DockerRunner, GVisorRunner, SandboxResult
+from razor.runtime.sandbox import SubprocessRunner, DockerRunner, GVisorRunner
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +96,7 @@ class TestGVisorRunner:
         with patch("shutil.which", return_value="/usr/bin/docker"):
             with patch("subprocess.run") as mock_run:
                 mock_run.return_value = MagicMock(returncode=0, stdout="ok", stderr="")
-                result = runner.run(["echo", "test"])
+                runner.run(["echo", "test"])
                 call_args = mock_run.call_args[0][0]
                 assert "--runtime=runsc" in call_args
                 assert "128m" in call_args

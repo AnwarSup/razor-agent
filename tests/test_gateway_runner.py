@@ -1,11 +1,9 @@
 """Tests for gateway runner — orchestration, built-in commands."""
-import pytest
-from unittest.mock import MagicMock, patch
-from collections import deque
+from unittest.mock import MagicMock
 
 from razor.gateway.runner import GatewayRunner
 from razor.gateway.conversation import ConversationManager, ConversationSession
-from razor.gateway.platforms.base import BasePlatform, PlatformMessage, PlatformResponse
+from razor.gateway.platforms.base import BasePlatform, PlatformMessage
 from razor.persona.identity import Identity
 
 

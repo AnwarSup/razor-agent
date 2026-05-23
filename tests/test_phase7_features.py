@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import threading
 import time
@@ -18,10 +17,10 @@ from razor.gateway.proxy import (
     CircuitBreaker,
     CircuitState,
     CostTracker,
-    ProxyProvider,
     ProxyRequest,
     ProxyResponse,
 )
+from razor.api.routes.websocket import WSConnection, WSRoom, WebSocketManager
 
 
 class TestCircuitBreaker:
@@ -343,8 +342,6 @@ class TestAPIGatewayProxy:
 
 
 # ── WebSocket Tests ────────────────────────────────────────────────
-
-from razor.api.routes.websocket import MessageType, WSConnection, WSRoom, WebSocketManager
 
 
 class TestWSConnection:

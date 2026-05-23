@@ -64,8 +64,18 @@ class ExecutionPlanner:
 
         retrieval_context = retrieval_context or {}
 
-        # Check for exact procedural skill match
+        # For short chat messages, avoid procedural skill auto-capture.
+        # Telegram conversation traffic should go to the LLM route unless the user
+        # explicitly invokes a command or a clearly matching workflow.
         skills = retrieval_context.get("procedural_candidates", [])
+        file_skills = retrieval_context.get("file_skills", [])
+        chat_sources = {"telegram", "discord", "chat", "gateway"}
+        is_chat_traffic = envelope.source in chat_sources or str(envelope.metadata.get("platform", "")).lower() in chat_sources
+        if is_chat_traffic and len(envelope.user_input.split()) < 5:
+            skills = []
+            file_skills = []
+
+        # Check for exact procedural skill match
         if skills and skills[0].get("status", "active") == "active" and self._skill_confidence(skills[0]) > 0.9:
             skill_id = skills[0].get("id") or skills[0].get("skill_id")
             return ExecutionPlan(
@@ -90,7 +100,6 @@ class ExecutionPlanner:
             )
 
         # Check for high-confidence file-based skills (Hermes-style SKILL.md)
-        file_skills = retrieval_context.get("file_skills", [])
         for fs in file_skills:
             if fs.get("score", 0.0) > 0.7:
                 return ExecutionPlan(

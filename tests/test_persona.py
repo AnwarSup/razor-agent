@@ -1,7 +1,5 @@
 """Tests for Razor persona system — identity, prompt builder, loader."""
 import json
-import pytest
-from pathlib import Path
 
 from razor.persona.identity import Identity, default_identity
 from razor.persona.prompt import SystemPromptBuilder

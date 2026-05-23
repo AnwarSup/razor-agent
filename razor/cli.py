@@ -15,8 +15,6 @@ from razor import __version__
 from razor.config import RazorConfig
 from razor.runtime.engine import ExecutionEngine
 from razor.runtime.planner import TaskEnvelope
-from razor.providers.llm.mimo import MiMoProvider
-from razor.providers.llm.openai import OpenAIProvider
 
 console = Console()
 
@@ -1019,7 +1017,6 @@ def persona_init(ctx, name, tone, language, output_dir):
 def persona_set(ctx, key, value):
     """Set a persona field (name, tone, language, formality)."""
     from razor.persona import load_persona, save_persona, default_identity
-    import json as _json
 
     config_dir = Path.home() / ".razor"
     config_dir.mkdir(parents=True, exist_ok=True)
@@ -1057,7 +1054,7 @@ def persona_set(ctx, key, value):
     setattr(identity, key, value)
     save_persona(identity, config_dir)
     console.print(f"[green]Set {key} = {value}[/green]")
-    console.print(f"[yellow]Restart gateway to apply changes.[/yellow]")
+    console.print("[yellow]Restart gateway to apply changes.[/yellow]")
 
 
 # ── Gateway Commands ──
@@ -1072,7 +1069,6 @@ def gateway():
 @click.pass_context
 def gateway_status(ctx):
     """Show gateway status and connected platforms."""
-    from razor.gateway import ConversationManager
 
     console.print(Panel(
         "[bold]Gateway Status[/bold]\n\n"
@@ -1124,7 +1120,7 @@ def gateway_run(ctx, platform, config_path):
             tg_config["bot_token"] = token
             runner.register_platform(TelegramPlatform(tg_config))
             platforms_added += 1
-            console.print(f"[green]Telegram: configured[/green]")
+            console.print("[green]Telegram: configured[/green]")
         else:
             console.print("[yellow]Telegram: no bot_token (set TELEGRAM_BOT_TOKEN or gateway.yaml)[/yellow]")
 
@@ -1136,7 +1132,7 @@ def gateway_run(ctx, platform, config_path):
             dc_config["bot_token"] = token
             runner.register_platform(DiscordPlatform(dc_config))
             platforms_added += 1
-            console.print(f"[green]Discord: configured[/green]")
+            console.print("[green]Discord: configured[/green]")
         else:
             console.print("[yellow]Discord: no bot_token (set DISCORD_BOT_TOKEN or gateway.yaml)[/yellow]")
 

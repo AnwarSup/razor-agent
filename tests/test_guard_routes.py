@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import pytest
-from unittest.mock import patch
 
 os.environ.setdefault("RAZOR_API_TOKEN", "test-token-123")
 

@@ -272,7 +272,7 @@ class GVisorRunner(_ContainerRunner):
         cwd: str | Path | None = None,
         timeout_s: int | None = None,
     ) -> SandboxResult:
-        runtime = self._check_runtime()
+        self._check_runtime()
         timeout = timeout_s or self.timeout_s
 
         with tempfile.TemporaryDirectory(prefix="razor-gvisor-") as tmpdir:

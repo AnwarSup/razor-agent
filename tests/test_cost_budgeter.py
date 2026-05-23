@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from razor.cost.budgeter import PromptBudget, PromptBudgeter
 
 

@@ -1,7 +1,6 @@
 """Discord platform adapter — bidirectional conversation via Discord Bot API."""
 from __future__ import annotations
 
-import json
 import logging
 import time
 from typing import Any

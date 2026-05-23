@@ -9,9 +9,7 @@ Zero external deps — uses httpx (already a Razor dep).
 
 from __future__ import annotations
 
-import hashlib
 import json
-import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any

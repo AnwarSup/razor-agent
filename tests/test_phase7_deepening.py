@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
 import threading
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,16 +14,23 @@ import pytest
 from razor.gateway.proxy import (
     APIGatewayProxy,
     APIKeyRotator,
-    CircuitBreaker,
-    CircuitState,
     CostTracker,
     HealthScore,
     KeyHealth,
-    ProxyProvider,
     ProxyRequest,
     ProxyResponse,
     ResponseCache,
 )
+from razor.api.routes.websocket import (
+    MAX_MESSAGE_SIZE,
+    MAX_RATE_PER_SECOND,
+    MAX_PENDING_SENDS,
+    MessageType,
+    WSConnection,
+    WSRoom,
+    WebSocketManager,
+)
+from starlette.websockets import WebSocketState
 
 
 class TestHealthScore:
@@ -441,17 +446,6 @@ class TestProxyRetryAndCache:
 
 
 # ── WebSocket Deepening Tests ──────────────────────────────────────
-
-from razor.api.routes.websocket import (
-    MAX_MESSAGE_SIZE,
-    MAX_RATE_PER_SECOND,
-    MAX_PENDING_SENDS,
-    MessageType,
-    WSConnection,
-    WSRoom,
-    WebSocketManager,
-)
-from starlette.websockets import WebSocketState
 
 
 class TestWSRateLimiting:

@@ -4,15 +4,11 @@ Semantic Cache, File Watcher, Streaming, RazorReplay Enhanced."""
 from __future__ import annotations
 
 import json
-import os
 import sys
-import tempfile
-import threading
 import time
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -67,7 +63,6 @@ class TestMCPClient:
 
     def test_send_stdio(self):
         from razor.mcp import MCPClient
-        import subprocess
         # Create a simple JSON-RPC echo server
         proc = MagicMock()
         stdin_mock = MagicMock()
@@ -157,7 +152,7 @@ class TestRazorReplayEnhanced:
         assert len(d["steps"]) == 1
 
     def test_replay_bundle_json(self):
-        from razor.observability.replay import ReplayBundle, ReplayStep
+        from razor.observability.replay import ReplayBundle
         bundle = ReplayBundle(
             trace_id="t1", task_id="task1", user_input="test",
             steps=[], total_latency_ms=0, total_cost_usd=0,

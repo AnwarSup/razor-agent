@@ -6,6 +6,13 @@ import os
 import re
 from typing import Any
 
+from razor.providers.base import BaseProvider
+from razor.providers.llm.anthropic import AnthropicProvider
+from razor.providers.llm.cohere import CohereProvider
+from razor.providers.llm.gemini import GeminiProvider
+from razor.providers.llm.mimo import MiMoProvider
+from razor.providers.llm.openai_compat import OpenAICompatibleProvider
+
 _ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
 
@@ -18,15 +25,6 @@ def _resolve_secret(value: Any) -> Any:
     if match:
         return os.environ.get(match.group(1)) or None
     return value
-
-
-
-from razor.providers.base import BaseProvider
-from razor.providers.llm.openai_compat import OpenAICompatibleProvider
-from razor.providers.llm.anthropic import AnthropicProvider
-from razor.providers.llm.mimo import MiMoProvider
-from razor.providers.llm.gemini import GeminiProvider
-from razor.providers.llm.cohere import CohereProvider
 
 
 class ProviderFactory:

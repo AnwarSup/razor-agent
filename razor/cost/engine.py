@@ -67,7 +67,7 @@ class RazorCutEngine:
             strategy=compression.strategy,
         )
         prompt = self._build_prompt(task, compression.compressed_text, budget, decision)
-        cache_key = self.cache.put(task, raw_context, compression.compressed_text)
+        self.cache.put(task, raw_context, compression.compressed_text)
         return RazorCutResult(
             prompt=prompt,
             compression=compression,

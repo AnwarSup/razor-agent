@@ -81,8 +81,14 @@ class ProceduralExecutor:
         steps = skill.get("steps") or []
         calls: list[dict] = []
         artifacts: list[dict] = []
-        if steps and self.tools:
+        if steps:
             for step in steps:
+                step_type = step.get("type")
+                if step_type == "answer_template":
+                    template = str(step.get("template") or "").strip()
+                    if template:
+                        artifacts.append({"type": "answer_template", "content": template})
+                    continue
                 if step.get("command"):
                     command = step["command"]
                     if isinstance(command, str):
@@ -105,6 +111,8 @@ class ProceduralExecutor:
                             artifacts=artifacts,
                         )
                     continue
+                if not self.tools:
+                    continue
                 tool_name = step.get("tool")
                 args = step.get("args", {})
                 tool = self.tools.get(tool_name) if tool_name else None
@@ -125,6 +133,12 @@ class ProceduralExecutor:
                 calls.append({"tool": tool_name, "args": args, "status": "ok"})
                 artifacts.append({"type": "tool_output", "tool": tool_name, "output": output})
 
+        procedural_summary = "\n".join(
+            str(a.get("content", "")).strip()
+            for a in artifacts
+            if a.get("type") == "answer_template" and str(a.get("content", "")).strip()
+        )
+
         return ExecutionResult(
             task_id=envelope.task_id,
             trace_id=envelope.trace_id,
@@ -136,7 +150,7 @@ class ProceduralExecutor:
             cost_estimate_usd=0.0,
             latency_ms=10,
             verification={"status": "passed", "checks": ["skill_exists", "skill_active"]},
-            summary=f"Procedural execution via skill {skill_id}",
+            summary=procedural_summary or f"Procedural execution via skill {skill_id}",
             provider_used="procedural",
             model_used="none",
             saved_tokens_estimate=max(0, plan.estimated_tokens),

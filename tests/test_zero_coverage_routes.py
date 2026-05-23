@@ -8,12 +8,10 @@ Covers:
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -223,7 +221,6 @@ class TestControlSkills:
     def test_skills_empty_when_no_db(self):
         """When procedural.db doesn't exist, returns empty."""
         from razor.api.routes.control import get_skills
-        from pathlib import Path
         real_path = Path("~/.config/razor/procedural.db").expanduser()
         # Ensure the DB doesn't exist for this test
         assert not real_path.exists(), f"DB unexpectedly exists at {real_path}"
@@ -232,7 +229,6 @@ class TestControlSkills:
 
     def test_skills_returns_grouped_data(self, tmp_path):
         """Create a temp SQLite with skills table and verify grouping."""
-        from pathlib import Path
         real_path = Path("~/.config/razor/procedural.db").expanduser()
         backup = None
         if real_path.exists():

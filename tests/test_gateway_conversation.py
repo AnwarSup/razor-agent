@@ -1,6 +1,5 @@
 """Tests for gateway conversation manager."""
 import time
-import pytest
 
 from razor.gateway.conversation import ConversationManager, ConversationSession, Message
 

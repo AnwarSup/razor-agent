@@ -1,5 +1,4 @@
 """Tests for gateway platform adapters — base and message parsing."""
-import pytest
 from unittest.mock import MagicMock, patch
 
 from razor.gateway.platforms.base import (

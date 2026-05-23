@@ -1,6 +1,7 @@
 """Tests for provider and tool registries."""
 
 from razor.providers.registry import ProviderRegistry
+from razor.providers.llm.openai_compat import OpenAICompatibleProvider
 from razor.providers.llm.mimo import MiMoProvider
 from razor.tools.registry import ToolRegistry
 
@@ -8,10 +9,10 @@ from razor.tools.registry import ToolRegistry
 class TestProviderRegistry:
     def test_register_and_select(self):
         reg = ProviderRegistry()
-        reg.register(MiMoProvider(is_free=True))
+        reg.register(OpenAICompatibleProvider(api_key="test", provider_name="test-free", is_free=True))
         selected = reg.select(kind="llm", budget={"prefer_free": True})
         assert selected is not None
-        assert selected.name == "mimo-free"
+        assert selected.name == "test-free"
 
     def test_get_by_name(self):
         reg = ProviderRegistry()
