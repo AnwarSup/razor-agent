@@ -143,19 +143,21 @@ class ProceduralExecutor:
 class AgentRunner:
     """Cost-aware agentic execution with cheap-first escalation."""
 
-    def __init__(self, provider, tool_registry, razorcut: RazorCutEngine | None = None, sandbox: SubprocessRunner | None = None):
+    def __init__(self, provider=None, tool_registry=None, razorcut: RazorCutEngine | None = None, sandbox: SubprocessRunner | None = None, razor_route=None):
         self.provider = provider
         self.tools = tool_registry
         self.razorcut = razorcut or RazorCutEngine()
         self.sandbox = sandbox or SubprocessRunner()
+        self.razor_route = razor_route
 
-    def run(self, envelope, plan, retrieval=None) -> ExecutionResult:
+    def run(self, envelope, plan, retrieval=None, route_info=None) -> ExecutionResult:
         retrieval = retrieval or {}
+        route_info = route_info or {}
         if plan.mode == "agentic":
-            return self._run_agentic_loop(envelope, plan, retrieval)
-        return self._run_single(envelope, plan, retrieval)
+            return self._run_agentic_loop(envelope, plan, retrieval, route_info)
+        return self._run_single(envelope, plan, retrieval, route_info)
 
-    def _run_agentic_loop(self, envelope, plan, retrieval) -> ExecutionResult:
+    def _run_agentic_loop(self, envelope, plan, retrieval, route_info) -> ExecutionResult:
         """Multi-step agent loop: up to 3 iterations, chaining outputs."""
         import copy
         max_steps = 3
@@ -170,7 +172,7 @@ class AgentRunner:
         for step in range(max_steps):
             step_env = copy.deepcopy(envelope)
             step_env.user_input = current_input
-            step_res = self._run_single(step_env, plan, retrieval)
+            step_res = self._run_single(step_env, plan, retrieval, route_info)
 
             combined_attempts.extend(step_res.attempts)
             total_input_tokens += step_res.token_usage.get("input", 0)
@@ -193,6 +195,8 @@ class AgentRunner:
             )
 
         combined_summary = "\n---\n".join(all_content) if all_content else ""
+        provider_name = route_info.get("preferred") or getattr(self.provider, "name", "unknown")
+        model_name = route_info.get("model") or getattr(self.provider, "model", None)
         return ExecutionResult(
             task_id=envelope.task_id,
             trace_id=envelope.trace_id,
@@ -206,13 +210,14 @@ class AgentRunner:
             verification={"status": "pending", "checks": ["agent_loop_completed"] if all_content else []},
             failure=None if all_content else {"reason": "agent_loop_empty"},
             summary=combined_summary or "Agent loop produced no output",
-            provider_used=self.provider.name,
-            model_used=getattr(self.provider, "model", None),
+            provider_used=provider_name,
+            model_used=model_name,
             attempts=combined_attempts,
         )
 
-    def _run_single(self, envelope, plan, retrieval=None) -> ExecutionResult:
+    def _run_single(self, envelope, plan, retrieval=None, route_info=None) -> ExecutionResult:
         retrieval = retrieval or {}
+        route_info = route_info or {}
         raw_context = self._build_raw_context(envelope, retrieval)
         razorcut = self.razorcut.prepare(
             task=envelope.user_input,
@@ -227,30 +232,77 @@ class AgentRunner:
 
         input_tokens = razorcut.compression.compressed_tokens
         output_tokens = razorcut.budget.max_output_tokens or (80 if plan.mode == "hybrid" else 220)
-        response = self.provider.call(prompt=prompt, input_tokens=input_tokens, output_tokens=output_tokens)
-        content = self._extract_content(response)
-        real_latency = response.get("latency_ms") if isinstance(response, dict) else None
-        real_latency = real_latency or getattr(self.provider, "avg_latency_ms", 1000)
-        real_input = response.get("usage", {}).get("input_tokens", input_tokens) if isinstance(response, dict) else input_tokens
-        real_output = response.get("usage", {}).get("output_tokens", output_tokens) if isinstance(response, dict) else output_tokens
-        attempts.append({
-            "provider": self.provider.name,
-            "model": getattr(self.provider, "model", None),
-            "strategy": "razorcut_universal_compression",
-            "raw_tokens": razorcut.savings.raw_tokens,
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "saved_tokens": razorcut.savings.saved_tokens,
-            "cache_hit": razorcut.cache_hit,
-            "accepted": bool(content),
-        })
+
+        # --- LLM call: prefer RazorRoute (failover + cache + shield), fallback to direct provider ---
+        provider_name: str | None = None
+        model_name: str | None = None
+        route_cache_hit = False
+        route_saved_tokens = 0
+        route_saved_cost = 0.0
+
+        if self.razor_route and route_info.get("preferred"):
+            content, meta = self.razor_route.call(
+                prompt=prompt,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                preferred=route_info["preferred"],
+                model=route_info.get("model"),
+                tenant_id=route_info.get("tenant_id", "system"),
+                signature=route_info.get("signature"),
+                mode=plan.mode,
+            )
+            provider_name = meta.get("provider") or route_info.get("preferred")
+            model_name = meta.get("model") or route_info.get("model")
+            route_cache_hit = meta.get("cache_hit", False)
+            route_saved_tokens = meta.get("saved_tokens", 0)
+            route_saved_cost = meta.get("saved_cost_usd", 0.0)
+            real_latency = getattr(self.razor_route, "avg_latency_ms", 1000)
+            real_input = input_tokens
+            real_output = output_tokens if content else 0
+            attempts.append({
+                "provider": provider_name,
+                "model": model_name,
+                "strategy": "razorroute_reroute",
+                "raw_tokens": razorcut.savings.raw_tokens,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "saved_tokens": razorcut.savings.saved_tokens,
+                "cache_hit": route_cache_hit,
+                "accepted": bool(content),
+                "route_reason": meta.get("route_reason", ""),
+            })
+        elif self.provider:
+            response = self.provider.call(prompt=prompt, input_tokens=input_tokens, output_tokens=output_tokens)
+            content = self._extract_content(response)
+            real_latency = response.get("latency_ms") if isinstance(response, dict) else None
+            real_latency = real_latency or getattr(self.provider, "avg_latency_ms", 1000)
+            real_input = response.get("usage", {}).get("input_tokens", input_tokens) if isinstance(response, dict) else input_tokens
+            real_output = response.get("usage", {}).get("output_tokens", output_tokens) if isinstance(response, dict) else output_tokens
+            provider_name = self.provider.name
+            model_name = getattr(self.provider, "model", None)
+            attempts.append({
+                "provider": provider_name,
+                "model": model_name,
+                "strategy": "razorcut_universal_compression",
+                "raw_tokens": razorcut.savings.raw_tokens,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "saved_tokens": razorcut.savings.saved_tokens,
+                "cache_hit": razorcut.cache_hit,
+                "accepted": bool(content),
+            })
+        else:
+            content = ""
+            real_latency = 0
+            real_input = input_tokens
+            real_output = 0
 
         status = "completed" if content else "failed"
         summary = content or "Provider returned empty response"
         actual_tokens = real_input + real_output
-        cost = actual_tokens / 1000 * getattr(self.provider, "cost_per_1k_tokens_usd", 0.0)
-        saved_tokens = razorcut.savings.saved_tokens
-        saved_cost = max(0.0, razorcut.savings.saved_cost_usd)
+        cost = actual_tokens / 1000 * getattr(self.provider, "cost_per_1k_tokens_usd", 0.0) if self.provider else 0.0
+        saved_tokens = razorcut.savings.saved_tokens + route_saved_tokens
+        saved_cost = max(0.0, razorcut.savings.saved_cost_usd) + route_saved_cost
 
         return ExecutionResult(
             task_id=envelope.task_id,
@@ -265,8 +317,8 @@ class AgentRunner:
             verification={"status": "pending", "checks": ["provider_response_nonempty"] if content else []},
             failure=None if content else {"reason": "empty_provider_response"},
             summary=summary,
-            provider_used=self.provider.name,
-            model_used=getattr(self.provider, "model", None),
+            provider_used=provider_name,
+            model_used=model_name,
             attempts=attempts,
             saved_tokens_estimate=saved_tokens,
             saved_cost_estimate_usd=saved_cost,
@@ -279,10 +331,11 @@ class AgentRunner:
                 "saved_cost_usd": razorcut.savings.saved_cost_usd,
                 "compression_ratio": razorcut.savings.compression_ratio,
                 "strategy": razorcut.savings.strategy,
-                "cache_hit": razorcut.cache_hit,
+                "cache_hit": route_cache_hit or razorcut.cache_hit,
                 "budget_reason": razorcut.budget.reason,
                 "premium_escalation_allowed": razorcut.escalation.allow_premium,
                 "premium_escalation_reason": razorcut.escalation.reason,
+                "route_reason": route_info.get("preferred", ""),
             },
         )
 

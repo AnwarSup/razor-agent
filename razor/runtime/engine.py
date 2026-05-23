@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
-from razor.runtime.executor import ExecutionResult, ProceduralExecutor
+from razor.runtime.executor import ExecutionResult, ProceduralExecutor, AgentRunner
 from razor.runtime.router import SmartRouter
 from razor.runtime.route import RazorRoute
 from razor.providers.reliability import ProviderReliability
@@ -59,7 +59,7 @@ class ExecutionEngine:
         self.policy = PolicyEngine(config=config)
         self.sandbox = SubprocessRunner()
         self.procedural_executor = ProceduralExecutor(self.skill_registry, self.tool_registry, sandbox=self.sandbox)
-        self.agent_runner = None
+        self.agent_runner = None  # instantiated after razor_cut + razor_route below
         self._budget_remaining: dict[str, Any] = {}
         self.tracer = Tracer()
         self.telemetry = Telemetry()
@@ -86,6 +86,12 @@ class ExecutionEngine:
         self.razor_cut = RazorCutEngine()
         self.razor_route = RazorRoute(
             self.provider_registry, shield=self.shield, cache=self.cache, reliability=self.reliability
+        )
+        self.agent_runner = AgentRunner(
+            tool_registry=self.tool_registry,
+            razorcut=self.razor_cut,
+            sandbox=self.sandbox,
+            razor_route=self.razor_route,
         )
         self.insight = RazorInsight(
             self.tracer, self.telemetry, bench=self.bench, cache=self.cache
@@ -182,116 +188,22 @@ class ExecutionEngine:
             # Procedural: no provider needed
             result = self.procedural_executor.run(envelope, plan, retrieval)
         else:
-            # LLM path: use RazorRoute for failover + cache + shield
-            # --- RazorCut: pre-call optimization ---
-            provider_obj = self.provider_registry.get(route.provider) or route.provider
-            razorcut_result = self.razor_cut.prepare(
-                task=envelope.user_input,
-                raw_context=envelope.user_input,
-                mode=plan.mode,
-                provider=provider_obj,
-                task_profile={"complexity": 0.5},
-            )
+            # LLM path: delegate to AgentRunner (handles RazorCut + RazorRoute + memory injection)
             signature = RazorCache.make_signature(route.provider, route.model, plan.mode)
-            content, meta = self.razor_route.call(
-                prompt=envelope.user_input,
-                input_tokens=0,
-                output_tokens=0,
-                preferred=route.provider,
-                model=route.model,
-                tenant_id=tenant_id,
-                signature=signature,
-                mode=plan.mode,
-            )
+            route_info = {
+                "preferred": route.provider,
+                "model": route.model,
+                "tenant_id": tenant_id,
+                "signature": signature,
+            }
+            result = self.agent_runner.run(envelope, plan, retrieval, route_info)
 
-            if meta.get("cache_hit"):
-                # --- Cache hit path ---
+            # Emit cache hit telemetry if applicable
+            if result.razorcut_report.get("cache_hit"):
                 self._emit(
                     "cache", envelope.trace_id, envelope.task_id,
-                    status="hit", score=meta.get("saved_tokens", 0),
-                    provider=meta.get("provider"), model=meta.get("model"),
-                )
-                result = ExecutionResult(
-                    task_id=envelope.task_id,
-                    trace_id=envelope.trace_id,
-                    status="completed",
-                    mode_used=plan.mode,
-                    artifacts=[{"type": "cached_output", "content": content}],
-                    summary=content,
-                    provider_used=meta.get("provider"),
-                    model_used=meta.get("model"),
-                    latency_ms=0,
-                    verification={"status": "passed", "checks": ["cache_hit"]},
-                    route_reason=f"RazorCache hit (score={meta.get('saved_cost_usd', 0):.2f})",
-                    saved_tokens_estimate=meta.get("saved_tokens", 0),
-                    saved_cost_estimate_usd=meta.get("saved_cost_usd", 0),
-                    razorcut_report={
-                        "raw_tokens": razorcut_result.savings.raw_tokens,
-                        "compressed_tokens": razorcut_result.savings.compressed_tokens,
-                        "saved_tokens": razorcut_result.savings.saved_tokens,
-                        "raw_cost_usd": razorcut_result.savings.raw_cost_usd,
-                        "compressed_cost_usd": razorcut_result.savings.compressed_cost_usd,
-                        "saved_cost_usd": razorcut_result.savings.saved_cost_usd,
-                        "compression_ratio": razorcut_result.savings.compression_ratio,
-                        "strategy": razorcut_result.savings.strategy,
-                        "cache_hit": razorcut_result.cache_hit,
-                        "budget_reason": razorcut_result.budget.reason,
-                        "premium_escalation_allowed": razorcut_result.escalation.allow_premium,
-                        "premium_escalation_reason": razorcut_result.escalation.reason,
-                    },
-                    metadata={"cache": meta, "route_attempts": meta.get("attempts", [])},
-                )
-            elif content:
-                # --- Provider success (or retry success after shield block) ---
-                provider_used = meta.get("provider", route.provider)
-                model_used = meta.get("model", route.model)
-                result = ExecutionResult(
-                    task_id=envelope.task_id,
-                    trace_id=envelope.trace_id,
-                    status="completed",
-                    mode_used=plan.mode,
-                    artifacts=[{"type": "llm_output", "content": content}],
-                    summary=content,
-                    provider_used=provider_used,
-                    model_used=model_used,
-                    verification={},  # verified post-execution
-                    route_reason=meta.get("route_reason", ""),
-                    cost_estimate_usd=self._estimate_cost(meta.get("provider", route.provider), envelope, plan),
-                    razorcut_report={
-                        "raw_tokens": razorcut_result.savings.raw_tokens,
-                        "compressed_tokens": razorcut_result.savings.compressed_tokens,
-                        "saved_tokens": razorcut_result.savings.saved_tokens,
-                        "raw_cost_usd": razorcut_result.savings.raw_cost_usd,
-                        "compressed_cost_usd": razorcut_result.savings.compressed_cost_usd,
-                        "saved_cost_usd": razorcut_result.savings.saved_cost_usd,
-                        "compression_ratio": razorcut_result.savings.compression_ratio,
-                        "strategy": razorcut_result.savings.strategy,
-                        "cache_hit": razorcut_result.cache_hit,
-                        "budget_reason": razorcut_result.budget.reason,
-                        "premium_escalation_allowed": razorcut_result.escalation.allow_premium,
-                        "premium_escalation_reason": razorcut_result.escalation.reason,
-                    },
-                    metadata={"route_attempts": meta.get("attempts", [])},
-                )
-            else:
-                # --- All providers failed / all blocked by shield ---
-                attempts = meta.get("attempts", [])
-                blocked = any(a.get("status") == "blocked" for a in attempts)
-                result = ExecutionResult(
-                    task_id=envelope.task_id,
-                    trace_id=envelope.trace_id,
-                    status="failed",
-                    mode_used=plan.mode,
-                    failure={
-                        "reason": meta.get("route_reason", "All providers failed"),
-                        "attempts": attempts,
-                        "shield_blocked": blocked,
-                    },
-                    summary="Execution failed: all providers failed or blocked",
-                    provider_used=None,
-                    model_used=None,
-                    route_reason=meta.get("route_reason", ""),
-                    metadata={"route_attempts": attempts},
+                    status="hit", score=result.saved_tokens_estimate,
+                    provider=result.provider_used, model=result.model_used,
                 )
 
         # Inject route metadata into result
