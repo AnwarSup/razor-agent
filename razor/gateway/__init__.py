@@ -1,1 +1,1 @@
-"""Gateway module — rate limiting, request routing, tenant management."""
+"""Gateway module — rate limiting, request routing, tenant management, API proxy."""

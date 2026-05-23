@@ -7,7 +7,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from razor.api.routes import control, guard, tenant, billing, gateway, metrics, heal, streaming
+from razor.api.routes import control, guard, tenant, billing, gateway, metrics, heal, streaming, websocket
+from razor.gateway.proxy import router as proxy_router
 
 app = FastAPI(title="Razor Agent Control Plane", version="0.4.0")
 app.mount("/ui", StaticFiles(directory="razor/api/static", html=True), name="static")
@@ -32,6 +33,8 @@ app.include_router(gateway.router)
 app.include_router(metrics.router)
 app.include_router(heal.router)
 app.include_router(streaming.router)
+app.include_router(websocket.router)
+app.include_router(proxy_router)
 
 
 @app.get("/health")

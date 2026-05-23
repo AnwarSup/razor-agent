@@ -174,7 +174,8 @@ class ExecutionEngine:
         self.provider_registry.register(provider)
 
     def set_budget(self, budget: dict[str, Any]) -> None:
-        self._budget_remaining = budget
+        with self._budget_lock:
+            self._budget_remaining = budget
 
     def run(self, envelope: TaskEnvelope) -> ExecutionResult:
         start = time.perf_counter()
@@ -270,7 +271,9 @@ class ExecutionEngine:
             )
 
         # --- Routing (SmartRouter for telemetry + initial decision) ---
-        route = self.router.route(plan, envelope, self._budget_remaining)
+        with self._budget_lock:
+            budget_snapshot = dict(self._budget_remaining)
+        route = self.router.route(plan, envelope, budget_snapshot)
         self._emit(
             "router", envelope.trace_id, envelope.task_id,
             provider=route.provider, model=route.model,
@@ -328,7 +331,6 @@ class ExecutionEngine:
         if result.latency_ms == 0:
             result.latency_ms = elapsed_ms
 
-        # --- Budget (thread-safe) ---
         # --- Budget (thread-safe) ---
         with self._budget_lock:
             self._deduct_budget(result.cost_estimate_usd)
@@ -512,7 +514,6 @@ class ExecutionEngine:
         metadata = fields.get("metadata", {}) or {}
         if "tenant_id" not in metadata:
             metadata["tenant_id"] = "system"
-        fields["metadata"] = metadata
         fields["metadata"] = metadata
         event = {
             "component": component,

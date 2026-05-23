@@ -13,34 +13,37 @@ from dataclasses import dataclass, field
 
 @dataclass
 class TokenBucket:
-    """Token bucket rate limiter."""
+    """Token bucket rate limiter. Thread-safe."""
 
     capacity: float
     refill_rate: float  # tokens per second
     tokens: float = 0.0
     last_refill: float = field(default_factory=time.monotonic)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
         self.tokens = self.capacity
 
     def consume(self, tokens: float = 1.0) -> bool:
         """Try to consume tokens. Returns True if allowed, False if rate limited."""
-        now = time.monotonic()
-        elapsed = now - self.last_refill
-        self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
-        self.last_refill = now
+        with self._lock:
+            now = time.monotonic()
+            elapsed = now - self.last_refill
+            self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
+            self.last_refill = now
 
-        if self.tokens >= tokens:
-            self.tokens -= tokens
-            return True
-        return False
+            if self.tokens >= tokens:
+                self.tokens -= tokens
+                return True
+            return False
 
     @property
     def retry_after(self) -> float:
         """Seconds until next token available."""
-        if self.tokens >= 1.0:
-            return 0.0
-        return (1.0 - self.tokens) / self.refill_rate
+        with self._lock:
+            if self.tokens >= 1.0:
+                return 0.0
+            return (1.0 - self.tokens) / self.refill_rate
 
 
 class RateLimiter:
