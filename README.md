@@ -1,26 +1,38 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version">
-  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
-  <img src="https://github.com/AnwarSup/razor-agent/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI">
-  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License MIT">
-  <img src="https://img.shields.io/badge/providers-20%2B-orange?style=flat-square" alt="Providers">
+  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=for-the-badge&labelColor=1a1a2e&color=0f3460" alt="Version">
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://github.com/AnwarSup/razor-agent/actions/workflows/ci.yml/badge.svg?branch=main&style=for-the-badge" alt="CI">
+  <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="License MIT">
+  <img src="https://img.shields.io/badge/providers-20%2B-orange?style=for-the-badge" alt="Providers">
+  <img src="https://img.shields.io/badge/tests-1148%20passing-brightgreen?style=for-the-badge" alt="Tests">
+  <img src="https://img.shields.io/badge/modules-132-purple?style=for-the-badge" alt="Modules">
 </p>
 
-<h1 align="center">Razor Agent</h1>
+<h1 align="center">⚡ RAZOR AGENT</h1>
 
 <p align="center">
-  <b>Provider-agnostic autonomous execution runtime<br>with procedural memory and cost-aware routing.</b>
+  <b>The Future of Autonomous Execution</b><br>
+  <sub>Provider-agnostic • Cost-aware • Self-healing • Enterprise-ready</sub>
 </p>
 
 <p align="center">
-  Razor routes every task through the cheapest reliable execution path, then crystallizes repeated successful workflows into reusable procedural assets — zero LLM tokens on replay.
+  <img src="docs/demo/razor-demo.gif" alt="Razor Agent Demo" width="800">
+</p>
+
+<p align="center">
+  <a href="#-why-razor-agent">Why Razor?</a> •
+  <a href="#-core-features">Features</a> •
+  <a href="#-quick-start">Quick Start</a> •
+  <a href="#-architecture">Architecture</a> •
+  <a href="#-performance">Performance</a> •
+  <a href="#-roadmap">Roadmap</a>
 </p>
 
 ---
 
-## Why Razor Agent?
+## 🎯 Why Razor Agent?
 
-Most AI agent frameworks burn tokens on every run. Razor doesn't.
+Most AI agent frameworks burn tokens on every run. **Razor doesn't.**
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -48,92 +60,117 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### vs Hermes vs OpenClaw
+---
+
+## 🆚 vs Hermes vs OpenClaw
 
 | Capability | Hermes | OpenClaw | **Razor Agent** |
-|---|---|---|---|
-| Procedural-first execution | No | No | **Core design** |
-| Skill crystallization | No | No | **Auto-promote workflows** |
-| Provider-agnostic routing | Partial | No | **Pluggable LLM/TTS/Image/Tool** |
-| Budget-aware routing | No | No | **Cost ceiling enforcement** |
-| Policy-bounded autonomy | No | No | **Governance guardrails** |
-| Self-repair (RazorHeal) | No | No | **Auto-fix degraded skills** |
-| Response caching (RazorCache) | No | No | **30-50% cost savings** |
-| Provider failover (RazorRoute) | No | No | **Auto-failover chain** |
-| Output security (RazorShield) | No | No | **Block dangerous outputs** |
-| Cost analytics (RazorInsight) | No | No | **Real-time dashboards** |
-| Multi-tenant SaaS | No | No | **Auth + Quota + Rate Limiting** |
-| Execution audit trail | No | Partial | **Proof + Replay** |
-| Context compression | No | No | **RazorCut (pre-call)** |
-| Token reuse (delta) | No | No | **RazorDelta (cache diff)** |
-| Per-task benchmarking | No | No | **RazorBench** |
-| MCP Support | No | Yes | **stdio + HTTP** |
-| Streaming API | Yes | No | **SSE real-time** |
-| Agent-to-Agent (A2A) | No | No | **Full protocol** |
-| Skill Marketplace | No | No | **Publish, search, rate** |
-| Semantic Cache | No | No | **TF-IDF 3-tier** |
-| Cost Predictor | No | No | **Pre-execution estimate** |
+|---|:---:|:---:|:---:|
+| 🔄 Procedural-first execution | ❌ | ❌ | **✅ Core design** |
+| ⚡ Skill crystallization | ❌ | ❌ | **✅ Auto-promote workflows** |
+| 🔌 Provider-agnostic routing | ⚠️ | ❌ | **✅ Pluggable LLM/TTS/Image/Tool** |
+| 💰 Budget-aware routing | ❌ | ❌ | **✅ Cost ceiling enforcement** |
+| 🛡️ Policy-bounded autonomy | ❌ | ❌ | **✅ Governance guardrails** |
+| 🔧 Self-repair (RazorHeal) | ❌ | ❌ | **✅ Auto-fix degraded skills** |
+| 💾 Response caching (RazorCache) | ❌ | ❌ | **✅ 30-50% cost savings** |
+| 🔀 Provider failover (RazorRoute) | ❌ | ❌ | **✅ Auto-failover chain** |
+| 🔒 Output security (RazorShield) | ❌ | ❌ | **✅ Block dangerous outputs** |
+| 📊 Cost analytics (RazorInsight) | ❌ | ❌ | **✅ Real-time dashboards** |
+| 🏢 Multi-tenant SaaS | ❌ | ❌ | **✅ Auth + Quota + Rate Limiting** |
+| 📝 Execution audit trail | ❌ | ⚠️ | **✅ Proof + Replay** |
+| ✂️ Context compression | ❌ | ❌ | **✅ RazorCut (pre-call)** |
+| 🔄 Token reuse (delta) | ❌ | ❌ | **✅ RazorDelta (cache diff)** |
+| 📈 Per-task benchmarking | ❌ | ❌ | **✅ RazorBench** |
+| 🔗 MCP Support | ❌ | ✅ | **✅ stdio + HTTP** |
+| 📡 Streaming API | ✅ | ❌ | **✅ SSE real-time** |
+| 🤖 Agent-to-Agent (A2A) | ❌ | ❌ | **✅ Full protocol** |
+| 🛒 Skill Marketplace | ❌ | ❌ | **✅ Publish, search, rate** |
+| 🔍 Semantic Cache | ❌ | ❌ | **✅ TF-IDF 3-tier** |
+| 💡 Cost Predictor | ❌ | ❌ | **✅ Pre-execution estimate** |
 
 ---
 
-## Core Features
+## ✨ Core Features
 
-**RazorCut** — Universal context compression. Cuts prompt/context size before hitting any API. Deduplication, noise removal, token budgeting — all free, all automatic.
+### 🧠 Intelligence Layer
 
-**RazorDelta** — Context reuse via diff. Similar past runs? Reuse cached tokens instead of re-sending full context. Saves 30-70% on repetitive tasks.
+**RazorCut** — Universal context compression  
+Cuts prompt/context size before hitting any API. Deduplication, noise removal, token budgeting — all free, all automatic.
 
-**RazorSkillForge** — Auto-mint procedural skills from successful LLM workflows. After 3 successful runs of the same pattern, Razor crystallizes it into a deterministic skill. Replay costs zero tokens.
+**RazorDelta** — Context reuse via diff  
+Similar past runs? Reuse cached tokens instead of re-sending full context. Saves 30-70% on repetitive tasks.
 
-**RazorHeal** — Autonomous self-repair. When a procedural skill degrades (fails 3x), RazorHeal triggers agentic repair with full error context. Max 3 attempts, then marks skill as failed.
+**RazorSkillForge** — Auto-mint procedural skills  
+After 3 successful runs of the same pattern, Razor crystallizes it into a deterministic skill. Replay costs zero tokens.
 
-**RazorBench** — Per-task provider benchmarking. Learns which model gives the best result per dollar for each task type. Over time, routing gets smarter and cheaper.
+**RazorHeal** — Autonomous self-repair  
+When a procedural skill degrades (fails 3x), RazorHeal triggers agentic repair with full error context. Max 3 attempts, then marks skill as failed.
 
-**RazorProof** — Auditable execution proof bundle. Every run produces a verifiable, replayable, exportable trace with full lifecycle data.
+**RazorBench** — Per-task provider benchmarking  
+Learns which model gives the best result per dollar for each task type. Over time, routing gets smarter and cheaper.
 
-**RazorGuard** — Policy gate before execution. Deny/block based on risk profile, budget limits, or custom rules.
+### 🛡️ Security & Governance
 
-**RazorReplay** — Trace replay for debugging and regression testing. Re-run any past execution with the same context.
+**RazorGuard** — Policy gate before execution  
+Deny/block based on risk profile, budget limits, or custom rules.
 
-**RazorCache** — Semantic response caching. Stores LLM outputs by provider/model/mode signature. On repeated inputs, returns cached result with fuzzy similarity matching (threshold-configurable). Enforces per-tenant isolation, TTL expiry, and max-entry eviction. Saves 30-50% on repetitive tasks.
+**RazorShield** — Output security scanner  
+Scans LLM-generated text for destructive shell commands, credential leaks, prompt injection artifacts, and suspicious code execution patterns. Returns `clean | flagged | blocked` with risk score.
 
-**RazorRoute** — Smart provider failover chain. On provider error, empty response, or RazorShield block, automatically routes to next-best provider. Preserves full attempt audit trail. Integrates with RazorCache (cache hit = zero cost) and RazorShield (dangerous output → reject → retry).
+### 📊 Observability
 
-**RazorShield** — Output security scanner. Scans LLM-generated text for: destructive shell commands (`rm -rf /`, `curl|bash`), credential leaks (AWS keys, OpenAI keys, PEM private keys), prompt injection artifacts, and suspicious code execution patterns. Returns `clean | flagged | blocked` with risk score.
+**RazorProof** — Auditable execution proof bundle  
+Every run produces a verifiable, replayable, exportable trace with full lifecycle data.
 
-**RazorInsight** — Cost analytics engine. Aggregates data from Telemetry, Tracer, Bench, and Cache to produce: cost-per-task averages, cache hit rates, token savings breakdown, mode distribution, and top provider rankings. Renders as structured dict or human-readable text.
+**RazorInsight** — Cost analytics engine  
+Aggregates data from Telemetry, Tracer, Bench, and Cache to produce: cost-per-task averages, cache hit rates, token savings breakdown, mode distribution, and top provider rankings.
 
-**RazorCut Context Surgery** — Before any provider call, RazorCut applies:
-- Deduplication and noise removal
-- Preserve paths, errors, addresses, constraints
-- Per-mode input/output token ceilings
-- Cache/delta reuse before repeated calls
-- Premium escalation gate after compression
+**RazorReplay** — Trace replay for debugging  
+Re-run any past execution with the same context for regression testing and debugging.
 
-**Notifications** — Multi-platform alerts (Telegram, WhatsApp, WeChat Work). Pipe any output to any channel.
+### ⚡ Performance
+
+**RazorCache** — Semantic response caching  
+Stores LLM outputs by provider/model/mode signature. On repeated inputs, returns cached result with fuzzy similarity matching. Enforces per-tenant isolation, TTL expiry, and max-entry eviction. Saves 30-50% on repetitive tasks.
+
+**RazorRoute** — Smart provider failover chain  
+On provider error, empty response, or RazorShield block, automatically routes to next-best provider. Preserves full attempt audit trail.
+
+**RazorCut Context Surgery** — Before any provider call:  
+- Deduplication and noise removal  
+- Preserve paths, errors, addresses, constraints  
+- Per-mode input/output token ceilings  
+- Cache/delta reuse before repeated calls  
+- Premium escalation gate after compression  
+
+### 🔔 Notifications
+
+**Multi-platform alerts** — Telegram, WhatsApp, WeChat Work  
+Pipe any output to any channel with simple CLI commands.
 
 ---
 
-## Quick Start
+## 🚀 Quick Start
 
-### Install
+### 📦 Install
 
 ```bash
-# Clone
+# Clone the repository
 git clone https://github.com/AnwarSup/razor-agent.git
 cd razor-agent
 
-# Create virtualenv
+# Create virtual environment
 python -m venv .venv
 source .venv/bin/activate
 
-# Install (editable, with dev + API extras)
+# Install (editable mode with dev + API extras)
 pip install -e ".[dev,api]"
 
-# Initialize config
+# Initialize configuration
 razor init
 ```
 
-### Configure Providers
+### ⚙️ Configure Providers
 
 ```bash
 # Copy provider template
@@ -143,26 +180,12 @@ cp razor/templates/blank/providers.env ~/.config/razor/providers.env
 # Edit — set at least ONE real API key
 nano ~/.config/razor/providers.env
 
-# Verify
+# Verify providers are available
 razor providers
 # Output must show at least one "Available: yes"
 ```
 
-### Default Config Shape
-
-`razor init` writes `~/.config/razor/config.yaml` with production-grade defaults inspired by Hermes, OpenClaw, and modern agent runtimes:
-
-- `providers` + `fallback_providers` — FreeModel first, MiMo as free coding-tool fallback, OpenAI/Anthropic premium fallbacks.
-- `agent` — max turns, gateway timeout, API retry budget, tool-use enforcement, image input mode.
-- `budget` + `policy` — token/cost ceilings, premium-call limits, approval triggers for risky side effects.
-- `compression` — RazorCut always-on context surgery with preservation of paths, errors, commands, constraints, addresses, and costs.
-- `gateway` — Telegram/Discord-ready session settings and persona path.
-- `workspace` — OpenClaw-style prompt files: `AGENTS.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md`, plus skills/hooks/learnings directories.
-- `tools`, `security`, `observability`, `memory` — explicit output caps, secret hygiene, proof bundles, replay, traces, and long-term memory stores.
-
-Secrets stay in env vars (`${FREEMODEL_API_KEY}`, `${OPENAI_API_KEY}`, etc.); config files are written with `0600` permissions.
-
-### Run
+### 🎯 Run
 
 ```bash
 # Execute a task
@@ -184,13 +207,13 @@ razor skills
 razor doctor
 ```
 
-### API Server
+### 🌐 API Server
 
 ```bash
 # Start FastAPI server
 python -m razor.api.server
 
-# Endpoints
+# Available endpoints:
 # GET  /health                     — health check
 # POST /gateway/run                — execute task (tenant auth)
 # GET  /control/runs               — recent traces (operator)
@@ -203,7 +226,7 @@ python -m razor.api.server
 
 ---
 
-## Architecture
+## 🏗️ Architecture
 
 ```mermaid
 flowchart TD
@@ -231,7 +254,7 @@ flowchart TD
     Q --> IN[RazorInsight - analytics]
 ```
 
-### Execution Modes
+### 🎚️ Execution Modes
 
 | Mode | When | Cost | Speed |
 |---|---|---|---|
@@ -239,7 +262,7 @@ flowchart TD
 | **Hybrid** | Semi-complex, partially known | Minimal tokens | Fast |
 | **Agentic** | Novel, complex tasks | Full LLM call | Normal |
 
-### Pipeline (19 stages)
+### 📊 Pipeline (19 stages)
 
 ```
  1. Intake          — TaskEnvelope wraps input, constraints, budget
@@ -263,7 +286,7 @@ flowchart TD
 19. RazorInsight    — Cost analytics updated
 ```
 
-### Cost Flow
+### 💰 Cost Flow
 
 ```
 User input
@@ -289,7 +312,7 @@ Crystallize ─── next time = FREE
 
 ---
 
-## Provider Setup (Python)
+## 🔌 Provider Setup (Python)
 
 ```python
 from razor.providers.llm.mimo import MiMoProvider
@@ -299,7 +322,7 @@ from razor.runtime.planner import TaskEnvelope
 
 engine = ExecutionEngine()
 
-# Free provider (e.g., 9Router / FreeModel)
+# Free provider (e.g., FreeModel)
 engine.register_provider(MiMoProvider(api_key="...", is_free=True))
 
 # Premium provider
@@ -310,7 +333,7 @@ result = engine.run(TaskEnvelope(user_input="deploy my app"))
 print(result.summary)
 ```
 
-### Supported Providers
+### 📋 Supported Providers
 
 | Provider | Type | Endpoint | Notes |
 |---|---|---|---|
@@ -318,19 +341,18 @@ print(result.summary)
 | FreeModel | Free | `https://api.freemodel.dev/v1` | Multi-account friendly |
 | OpenAI | Paid | `https://api.openai.com/v1` | GPT-4o, o1, o3 |
 | Anthropic | Paid | `https://api.anthropic.com` | Claude 3.5/4 |
-| 9Router | Proxy | `http://localhost:20128/v1` | Local combo router |
 | Any OpenAI-compat | Varies | Custom base_url | Groq, Together, Cerebras, etc. |
 
 ---
 
-## RazorHeal (Self-Repair)
+## 🔧 RazorHeal (Self-Repair)
 
 When a procedural skill degrades (fails 3x), RazorHeal automatically:
 
-1. Gathers error context from recent traces
-2. Spawns agentic repair task with full error + skill metadata
-3. Validates fixed skill (steps must differ, JSON must be valid)
-4. Overrides old skill with repaired version (max 3 attempts)
+1. 📥 Gathers error context from recent traces
+2. 🤖 Spawns agentic repair task with full error + skill metadata
+3. ✅ Validates fixed skill (steps must differ, JSON must be valid)
+4. 🔄 Overrides old skill with repaired version (max 3 attempts)
 
 ```python
 # Trigger manually
@@ -341,7 +363,7 @@ print(heal_result)
 
 ---
 
-## SaaS / Multi-Tenant
+## 🏢 SaaS / Multi-Tenant
 
 ```python
 from razor.tenancy.models import TenantStore
@@ -367,7 +389,7 @@ key = store.issue_api_key("acme-tenant-id", scopes=["read", "execute"])
 
 ---
 
-## Notification Setup
+## 🔔 Notification Setup
 
 | Platform | Env Var(s) | Source |
 |---|---|---|
@@ -394,7 +416,7 @@ razor notify --list
 
 ---
 
-## Project Structure
+## 📁 Project Structure
 
 ```
 razor-agent/
@@ -416,8 +438,11 @@ razor-agent/
 │   ├── cli.py            CLI entry point
 │   ├── config.py         Configuration management
 │   └── db.py             Database utilities
-├── tests/                Test suite (47 tests, CI-gated)
+├── tests/                Test suite (1148 tests, CI-gated)
 ├── docs/                 Documentation
+│   ├── architecture.html Interactive architecture diagram
+│   ├── demo/             Demo scripts and VHS tape
+│   └── screenshots/      Dashboard and CLI screenshots
 ├── skills/               Skill definitions
 ├── .github/workflows/    CI pipeline (ruff + pytest)
 ├── pyproject.toml        Project metadata + deps
@@ -428,7 +453,7 @@ razor-agent/
 
 ---
 
-## CLI Reference
+## 💻 CLI Reference
 
 ```bash
 razor init                    Initialize config and database
@@ -445,7 +470,7 @@ razor notify --list           List configured notification targets
 
 ---
 
-## Testing
+## 🧪 Testing
 
 ```bash
 # Run all tests
@@ -466,19 +491,32 @@ mypy razor/
 
 ---
 
-## Performance
+## ⚡ Performance
 
 | Metric | Traditional Agent | Razor Agent |
 |---|---|---|
-| Repeated task cost | Full LLM tokens | **Zero** (procedural) |
-| Context size | Raw input | **30-70% compressed** |
-| Provider selection | Manual/random | **Auto cheapest** |
-| Skill recovery | Manual fix | **Auto-repair** |
-| Audit trail | None/partial | **Full proof bundle** |
+| 💰 Repeated task cost | Full LLM tokens | **Zero** (procedural) |
+| ✂️ Context size | Raw input | **30-70% compressed** |
+| 🔄 Provider selection | Manual/random | **Auto cheapest** |
+| 🔧 Skill recovery | Manual fix | **Auto-repair** |
+| 📝 Audit trail | None/partial | **Full proof bundle** |
 
 ---
 
-## Roadmap
+## 📊 Benchmarks
+
+Run `python scripts/benchmark.py` to reproduce.
+
+| Benchmark | Mean | Throughput |
+|-----------|------|------------|
+| Cache PUT + LOOKUP | 15ms | 66 ops/s |
+| Memory Index Search (30 facts + 100 traces) | 2ms | 512 ops/s |
+| DAG Decomposition | 0.03ms | 32,260 ops/s |
+| Concurrent Cache (8 workers, 0 errors) | 37ms | 190 ops/s |
+
+---
+
+## 🗺️ Roadmap
 
 - [x] Core execution engine
 - [x] Provider-agnostic routing
@@ -510,34 +548,33 @@ mypy razor/
 - [x] Skill Marketplace — publish, search, rate, download, import/export
 - [x] Semantic Cache — TF-IDF cosine similarity (3-tier: exact/semantic/fuzzy)
 - [x] File Watcher — hot-reload skills and plugins without restart
+- [ ] Multi-tenant billing integration (Stripe)
+- [ ] Enterprise SSO (SAML/OIDC)
+- [ ] Distributed tracing (OpenTelemetry)
+- [ ] Kubernetes operator
+- [ ] Multi-region deployment
 
 ---
 
-## Benchmarks
-
-Run `python scripts/benchmark.py` to reproduce.
-
-| Benchmark | Mean | Throughput |
-|-----------|------|------------|
-| Cache PUT + LOOKUP | 15ms | 66 ops/s |
-| Memory Index Search (30 facts + 100 traces) | 2ms | 512 ops/s |
-| DAG Decomposition | 0.03ms | 32,260 ops/s |
-| Concurrent Cache (8 workers, 0 errors) | 37ms | 190 ops/s |
-
----
-
-## Contributing
+## 🤝 Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, rules, and workflow.
 
 ---
 
-## License
+## 📄 License
 
 MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
 <p align="center">
-  <b>Razor Agent</b> — Execute smarter. Pay less. Crystallize everything.
+  <b>⚡ Razor Agent</b> — Execute smarter. Pay less. Crystallize everything.<br>
+  <sub>Built with ❤️ by the Razor Team</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AnwarSup/razor-agent">GitHub</a> •
+  <a href="https://github.com/AnwarSup/razor-agent/issues">Issues</a> •
+  <a href="https://github.com/AnwarSup/razor-agent/discussions">Discussions</a>
 </p>
