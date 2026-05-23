@@ -48,7 +48,8 @@ class ProceduralExecutor:
         self.tools = tool_registry
         self.sandbox = sandbox or SubprocessRunner()
 
-    def run(self, envelope, plan) -> ExecutionResult:
+    def run(self, envelope, plan, retrieval=None) -> ExecutionResult:
+        retrieval = retrieval or {}
         skill_id = plan.selected_assets[0] if plan.selected_assets else None
         if not skill_id:
             return ExecutionResult(
@@ -148,8 +149,71 @@ class AgentRunner:
         self.razorcut = razorcut or RazorCutEngine()
         self.sandbox = sandbox or SubprocessRunner()
 
-    def run(self, envelope, plan) -> ExecutionResult:
-        raw_context = self._build_raw_context(envelope)
+    def run(self, envelope, plan, retrieval=None) -> ExecutionResult:
+        retrieval = retrieval or {}
+        if plan.mode == "agentic":
+            return self._run_agentic_loop(envelope, plan, retrieval)
+        return self._run_single(envelope, plan, retrieval)
+
+    def _run_agentic_loop(self, envelope, plan, retrieval) -> ExecutionResult:
+        """Multi-step agent loop: up to 3 iterations, chaining outputs."""
+        import copy
+        max_steps = 3
+        current_input = envelope.user_input
+        all_content = []
+        combined_attempts = []
+        total_input_tokens = 0
+        total_output_tokens = 0
+        total_cost = 0.0
+        final_status = "failed"
+
+        for step in range(max_steps):
+            step_env = copy.deepcopy(envelope)
+            step_env.user_input = current_input
+            step_res = self._run_single(step_env, plan, retrieval)
+
+            combined_attempts.extend(step_res.attempts)
+            total_input_tokens += step_res.token_usage.get("input", 0)
+            total_output_tokens += step_res.token_usage.get("output", 0)
+            total_cost += step_res.cost_estimate_usd
+
+            if not step_res.summary:
+                break
+            all_content.append(step_res.summary)
+
+            if "DONE" in step_res.summary or step == max_steps - 1:
+                final_status = step_res.status
+                break
+
+            NL = "\n"
+            current_input = (
+                f"{envelope.user_input}"
+                f"{NL}[Step {step + 1} Output]: {step_res.summary}"
+                f"{NL}What is the next step?"
+            )
+
+        combined_summary = "\n---\n".join(all_content) if all_content else ""
+        return ExecutionResult(
+            task_id=envelope.task_id,
+            trace_id=envelope.trace_id,
+            status=final_status,
+            mode_used=plan.mode,
+            artifacts=[{"type": "agent_loop", "steps": len(all_content), "content": combined_summary}],
+            tool_calls=[],
+            token_usage={"input": total_input_tokens, "output": total_output_tokens, "cached_read": 0, "cached_write": 0},
+            cost_estimate_usd=total_cost,
+            latency_ms=0,
+            verification={"status": "pending", "checks": ["agent_loop_completed"] if all_content else []},
+            failure=None if all_content else {"reason": "agent_loop_empty"},
+            summary=combined_summary or "Agent loop produced no output",
+            provider_used=self.provider.name,
+            model_used=getattr(self.provider, "model", None),
+            attempts=combined_attempts,
+        )
+
+    def _run_single(self, envelope, plan, retrieval=None) -> ExecutionResult:
+        retrieval = retrieval or {}
+        raw_context = self._build_raw_context(envelope, retrieval)
         razorcut = self.razorcut.prepare(
             task=envelope.user_input,
             raw_context=raw_context,
@@ -228,7 +292,8 @@ class AgentRunner:
             return text
         return text[:limit] + "... [compacted]"
 
-    def _build_raw_context(self, envelope) -> str:
+    def _build_raw_context(self, envelope, retrieval=None) -> str:
+        retrieval = retrieval or {}
         parts = [
             f"source={getattr(envelope, 'source', 'manual')}",
             f"task_id={envelope.task_id}",
@@ -238,8 +303,12 @@ class AgentRunner:
             f"attachments={getattr(envelope, 'attachments', [])}",
             f"context_refs={getattr(envelope, 'context_refs', [])}",
             f"metadata={getattr(envelope, 'metadata', {})}",
-            f"user_input={envelope.user_input}",
         ]
+        if retrieval.get("semantic_notes"):
+            parts.append(f"memory_notes={retrieval['semantic_notes']}")
+        if retrieval.get("session_context"):
+            parts.append(f"session_history={retrieval['session_context']}")
+        parts.append(f"user_input={envelope.user_input}")
         return "\n".join(parts)
 
     def _extract_content(self, response: Any) -> str:

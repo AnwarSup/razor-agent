@@ -180,7 +180,7 @@ class ExecutionEngine:
 
         if plan.mode == "procedural":
             # Procedural: no provider needed
-            result = self.procedural_executor.run(envelope, plan)
+            result = self.procedural_executor.run(envelope, plan, retrieval)
         else:
             # LLM path: use RazorRoute for failover + cache + shield
             # --- RazorCut: pre-call optimization ---
@@ -401,8 +401,9 @@ class ExecutionEngine:
     def _retrieve_context(self, envelope: TaskEnvelope) -> dict[str, Any]:
         return {
             "procedural_candidates": self.skill_registry.find_candidates(envelope.user_input),
-            "similar_runs_count": 0,
-            "semantic_notes": [],
+            "similar_runs_count": len(self.episodic.find_similar(envelope.user_input, limit=5)),
+            "semantic_notes": [hit.value for hit in self.search_memory(envelope.user_input, limit=3) if hit.source == "semantic"],
+            "session_context": [hit.value for hit in self.search_memory(envelope.user_input, limit=3) if hit.source == "episodic"],
         }
 
     def _deduct_budget(self, cost: float) -> None:
