@@ -545,7 +545,7 @@ class TestRazorHeal:
         # The skill should now be active in the registry
         updated = reg._skills["sk-1"]
         assert updated["status"] == "active"
-        assert updated["healed"] is True
+        assert updated["heal_attempt_count"] == 1
         assert updated["failure_count"] == 0
 
     def test_extract_json_strips_markdown(self):

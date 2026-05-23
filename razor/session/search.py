@@ -135,7 +135,7 @@ class SessionSearch:
     def _search_in_session_fts5(
         self, session_id: str, query: str, limit: int
     ) -> list[Turn]:
-        """FTS5 search scoped to a single session."""
+        """FTS5 search scoped to a single session with tenant isolation."""
         safe_query = self._sanitize_fts5(query)
         if not safe_query:
             return []
@@ -145,12 +145,14 @@ class SessionSearch:
                 SELECT t.*
                 FROM turns_fts
                 JOIN turns t ON t.rowid = turns_fts.rowid
+                JOIN sessions s ON s.session_id = t.session_id
                 WHERE turns_fts MATCH ?
                   AND t.session_id = ?
+                  AND s.tenant_id = ?
                 ORDER BY t.timestamp DESC
                 LIMIT ?
                 """,
-                (safe_query, session_id, limit),
+                (safe_query, session_id, self._manager.tenant_id, limit),
             )
             return [self._manager._row_to_turn(r) for r in rows]
         except Exception:
@@ -164,14 +166,15 @@ class SessionSearch:
         self, query: str, limit: int, tenant_id: str
     ) -> list[SearchResult]:
         """Fallback LIKE-based search."""
-        pattern = f"%{query}%"
+        safe_query = query.replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{safe_query}%"
         rows = self._manager._db.fetchall(
             """
             SELECT t.session_id, s.title, t.turn_id, t.role,
                    t.content, t.timestamp
             FROM turns t
             JOIN sessions s ON s.session_id = t.session_id
-            WHERE t.content LIKE ? COLLATE NOCASE
+            WHERE t.content LIKE ? ESCAPE '\\' COLLATE NOCASE
               AND s.tenant_id = ?
             ORDER BY t.timestamp DESC
             LIMIT ?
@@ -197,16 +200,19 @@ class SessionSearch:
     def _search_in_session_like(
         self, session_id: str, query: str, limit: int
     ) -> list[Turn]:
-        """Fallback LIKE search within a session."""
-        pattern = f"%{query}%"
+        """Fallback LIKE search within a session with tenant isolation."""
+        safe_query = query.replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{safe_query}%"
         rows = self._manager._db.fetchall(
             """
-            SELECT * FROM turns
-            WHERE session_id=? AND content LIKE ? COLLATE NOCASE
-            ORDER BY timestamp DESC
+            SELECT t.* FROM turns t
+            JOIN sessions s ON s.session_id = t.session_id
+            WHERE t.session_id=? AND t.content LIKE ? ESCAPE '\\' COLLATE NOCASE
+              AND s.tenant_id = ?
+            ORDER BY t.timestamp DESC
             LIMIT ?
             """,
-            (session_id, pattern, limit),
+            (session_id, pattern, self._manager.tenant_id, limit),
         )
         return [self._manager._row_to_turn(r) for r in rows]
 
@@ -216,15 +222,21 @@ class SessionSearch:
 
     @staticmethod
     def _sanitize_fts5(query: str) -> str:
-        """Escape special FTS5 characters and build a safe query."""
+        """Escape special FTS5 characters and build a safe query.
+
+        Strips FTS5 operators and wraps tokens in double-quotes to prevent
+        boolean keyword interpretation (AND, OR, NOT) and the ``-`` prefix
+        operator from changing query semantics.
+        """
         # Remove FTS5 operators that could cause syntax errors
-        for ch in ['"', "'", "(", ")", "{", "}", ":", "^", "~", "*"]:
+        for ch in ['"', "'", "(", ")", "{", "}", ":", "^", "~", "*", "-"]:
             query = query.replace(ch, " ")
         tokens = query.split()
         if not tokens:
             return ""
-        # Join with implicit AND (space)
-        return " ".join(tokens)
+        # Wrap each token in double-quotes for literal matching — prevents
+        # AND/OR/NOT from being interpreted as boolean operators.
+        return " ".join(f'"{t}"' for t in tokens)
 
     @staticmethod
     def _make_snippet(content: str, query: str, context: int = 80) -> str:

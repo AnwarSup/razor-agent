@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from razor.runtime.planner import TaskEnvelope
+
+if TYPE_CHECKING:
+    from razor.delegation.policy import DelegationPolicy
 
 
 @dataclass
@@ -52,6 +56,7 @@ class DelegationManager:
         engine: Any,
         max_concurrent: int = 3,
         max_spawn_depth: int = 1,
+        policy: DelegationPolicy | None = None,
     ) -> None:
         """Initialise the delegation manager.
 
@@ -59,10 +64,13 @@ class DelegationManager:
             engine: An :class:`ExecutionEngine` instance (or compatible mock).
             max_concurrent: Maximum number of tasks that may run in parallel.
             max_spawn_depth: Maximum allowed delegation depth (raises if exceeded).
+            policy: Optional :class:`DelegationPolicy` for tool/depth enforcement.
         """
         self.engine = engine
         self.max_concurrent = max_concurrent
         self.max_spawn_depth = max_spawn_depth
+        self.policy = policy
+        self._lock = threading.Lock()
         self.active_tasks: dict[str, SubAgentTask] = {}
 
     # ------------------------------------------------------------------
@@ -70,7 +78,7 @@ class DelegationManager:
     # ------------------------------------------------------------------
 
     def delegate(self, task: SubAgentTask) -> SubAgentResult:
-        """Run a single delegated task synchronously.
+        """Run a single delegated task with timeout enforcement.
 
         Args:
             task: The :class:`SubAgentTask` describing what to execute.
@@ -85,13 +93,42 @@ class DelegationManager:
             raise RecursionError(
                 f"Task depth {task.depth} exceeds max_spawn_depth {self.max_spawn_depth}"
             )
-        return self._execute_task(task)
+        if self.policy:
+            passed, reason = self.policy.validate(task)
+            if not passed:
+                return SubAgentResult(
+                    task_id=task.task_id,
+                    status="failed",
+                    summary="",
+                    error=f"Policy rejected: {reason}",
+                )
+        # Enforce timeout via a temporary single-worker executor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(self._execute_task, task)
+            try:
+                return future.result(timeout=task.timeout_seconds)
+            except TimeoutError:
+                future.cancel()
+                return SubAgentResult(
+                    task_id=task.task_id,
+                    status="timeout",
+                    summary="",
+                    error=f"Task timed out after {task.timeout_seconds}s",
+                )
+            except CancelledError:
+                return SubAgentResult(
+                    task_id=task.task_id,
+                    status="interrupted",
+                    summary="",
+                    error="Task was cancelled",
+                )
 
     def delegate_batch(self, tasks: list[SubAgentTask]) -> list[SubAgentResult]:
-        """Execute a batch of tasks concurrently.
+        """Execute a batch of tasks concurrently with timeout enforcement.
 
         Uses a :class:`ThreadPoolExecutor` whose pool size is capped at
-        ``max_concurrent``.
+        ``max_concurrent``.  Each task is validated against the configured
+        :class:`DelegationPolicy` (if any) before execution.
 
         Args:
             tasks: A list of :class:`SubAgentTask` objects.
@@ -105,8 +142,14 @@ class DelegationManager:
                 raise RecursionError(
                     f"Task depth {t.depth} exceeds max_spawn_depth {self.max_spawn_depth}"
                 )
+            if self.policy:
+                passed, reason = self.policy.validate(t)
+                if not passed:
+                    # Pre-reject: fill all remaining results with a sentinel
+                    # so we can fail fast without spawning pool threads.
+                    raise ValueError(f"Policy rejected task {t.task_id}: {reason}")
 
-        results: list[SubAgentResult | None] = [None] * len(tasks)
+        results: list[SubAgentResult] = [SubAgentResult(task_id="", status="pending")] * len(tasks)
 
         with ThreadPoolExecutor(max_workers=self.max_concurrent) as pool:
             future_to_idx: dict[Future, int] = {}
@@ -117,7 +160,22 @@ class DelegationManager:
             for future in future_to_idx:
                 idx = future_to_idx[future]
                 try:
-                    results[idx] = future.result()
+                    results[idx] = future.result(timeout=tasks[idx].timeout_seconds)
+                except TimeoutError:
+                    future.cancel()
+                    results[idx] = SubAgentResult(
+                        task_id=tasks[idx].task_id,
+                        status="timeout",
+                        summary="",
+                        error=f"Task timed out after {tasks[idx].timeout_seconds}s",
+                    )
+                except CancelledError:
+                    results[idx] = SubAgentResult(
+                        task_id=tasks[idx].task_id,
+                        status="interrupted",
+                        summary="",
+                        error="Task was cancelled",
+                    )
                 except Exception as exc:  # noqa: BLE001
                     results[idx] = SubAgentResult(
                         task_id=tasks[idx].task_id,
@@ -126,7 +184,7 @@ class DelegationManager:
                         error=str(exc),
                     )
 
-        return list(results)  # type: ignore[arg-type]
+        return results
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -137,7 +195,9 @@ class DelegationManager:
 
         The envelope combines ``goal`` and ``context`` into ``user_input``,
         carries the ``tenant_id`` and gets a fresh session / trace id so that
-        intermediate state is never shared with the parent.
+        intermediate state is never shared with the parent.  Policy
+        constraints (blocked tools, allowlist narrowing) are injected when a
+        :class:`DelegationPolicy` is configured.
         """
         user_input = task.goal
         if task.context:
@@ -146,6 +206,10 @@ class DelegationManager:
         constraints: dict[str, Any] = {}
         if task.allowed_tools is not None:
             constraints["allowed_tools"] = task.allowed_tools
+
+        # Inject policy-level constraints (blocklist, allowlist narrowing)
+        if self.policy:
+            constraints.update(self.policy.effective_constraints(task))
 
         return TaskEnvelope(
             user_input=user_input,
@@ -162,7 +226,7 @@ class DelegationManager:
         )
 
     def _execute_task(self, task: SubAgentTask) -> SubAgentResult:
-        """Execute a single task, wrapping the engine with timeout / error handling.
+        """Execute a single task, wrapping the engine with error handling.
 
         Args:
             task: The task to execute.
@@ -170,7 +234,8 @@ class DelegationManager:
         Returns:
             A :class:`SubAgentResult` summarising the outcome.
         """
-        self.active_tasks[task.task_id] = task
+        with self._lock:
+            self.active_tasks[task.task_id] = task
         start = time.perf_counter()
         try:
             envelope = self._build_envelope(task)
@@ -212,4 +277,5 @@ class DelegationManager:
             )
 
         finally:
-            self.active_tasks.pop(task.task_id, None)
+            with self._lock:
+                self.active_tasks.pop(task.task_id, None)

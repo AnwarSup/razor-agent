@@ -317,14 +317,19 @@ class SessionManager:
     def delete_session(self, session_id: str) -> None:
         """Delete a session and all its turns (cascade).
 
+        Only deletes turns belonging to sessions owned by the current tenant
+        to prevent cross-tenant data loss.
+
         Args:
             session_id: The session to delete.
         """
         with self._db.write() as conn:
-            # Delete turns first (FTS triggers will fire)
+            # Delete turns first (FTS triggers will fire) — with tenant guard
             conn.execute(
-                "DELETE FROM turns WHERE session_id=?",
-                (session_id,),
+                """DELETE FROM turns WHERE session_id=? AND EXISTS (
+                    SELECT 1 FROM sessions WHERE session_id=? AND tenant_id=?
+                )""",
+                (session_id, session_id, self.tenant_id),
             )
             conn.execute(
                 "DELETE FROM sessions WHERE session_id=? AND tenant_id=?",
@@ -360,6 +365,15 @@ class SessionManager:
         now = datetime.now(timezone.utc).timestamp()
         turn_id = str(uuid4())
         with self._db.write() as conn:
+            # Verify session belongs to current tenant before inserting
+            check = conn.execute(
+                "SELECT 1 FROM sessions WHERE session_id=? AND tenant_id=?",
+                (session_id, self.tenant_id),
+            ).fetchone()
+            if not check:
+                raise ValueError(
+                    f"Session {session_id} not found for tenant {self.tenant_id}"
+                )
             conn.execute(
                 """
                 INSERT INTO turns

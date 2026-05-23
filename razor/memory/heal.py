@@ -97,7 +97,7 @@ Return ONLY the JSON object. No markdown, no explanation outside JSON."""
             "failure_count": 0,
             "success_count": skill.get("success_count", 0),
             "tenant_id": tenant_id,
-            "healed": True,
+            "heal_attempt_count": heal_attempts + 1,
             "heal_trace_id": result.trace_id,
         })
         return {

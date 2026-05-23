@@ -109,7 +109,7 @@ class TriggerMatcher:
             return 0.0
 
         text_words = set(text.split())
-        matched = sum(1 for tag in skill.tags if tag.lower() in text or tag.lower() in text_words)
+        matched = sum(1 for tag in skill.tags if tag.lower() in text_words)
         if matched == 0:
             return 0.0
         # More tag matches → higher score, but capped

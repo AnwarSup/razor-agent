@@ -78,8 +78,8 @@ class SkillRegistry:
                     required_secrets, dependency_fingerprint, stability_score,
                     success_count, failure_count, status, created_at, last_validated,
                     invalidation_rules, signature, steps, tool_calls,
-                    total_saved_tokens, total_saved_cost_usd)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    total_saved_tokens, total_saved_cost_usd, heal_attempt_count)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     skill_id, tenant_id, is_global,
                     metadata.get("title"), metadata.get("description"),
@@ -92,6 +92,7 @@ class SkillRegistry:
                     json.dumps(metadata.get("invalidation_rules", {})), metadata.get("signature"),
                     json.dumps(metadata.get("steps", [])), json.dumps(metadata.get("tool_calls", [])),
                     metadata.get("total_saved_tokens", 0), metadata.get("total_saved_cost_usd", 0.0),
+                    metadata.get("heal_attempt_count", 0),
                 ),
             )
 
@@ -114,7 +115,7 @@ class SkillRegistry:
             params: list[Any] = []
             for w in words:
                 params.extend([w, w, w])
-            statuses = "'active', 'degraded', 'candidate'" if include_candidates else "'active', 'degraded'"
+            statuses = "'active', 'degraded', 'stable', 'candidate'" if include_candidates else "'active', 'degraded', 'stable'"
             rows = conn.execute(
                 f"""SELECT * FROM skills
                     WHERE ({placeholders}) AND status IN ({statuses})
@@ -133,9 +134,11 @@ class SkillRegistry:
         tid = tenant_id or self.tenant_id
         with self._db.write() as conn:
             conn.execute("UPDATE skills SET failure_count=COALESCE(failure_count,0)+1 WHERE skill_id=? AND tenant_id=?", (skill_id, tid))
-            row = conn.execute("SELECT * FROM skills WHERE skill_id=? AND tenant_id=?", (skill_id, tid)).fetchone()
+            raw_row = conn.execute("SELECT * FROM skills WHERE skill_id=? AND tenant_id=?", (skill_id, tid)).fetchone()
+            row = dict(raw_row) if raw_row else None
             if row and (row["failure_count"] or 0) >= degrade_after:
-                conn.execute("UPDATE skills SET status='degraded' WHERE skill_id=? AND tenant_id=?", (skill_id, tid))
+                conn.execute("UPDATE skills SET status=? WHERE skill_id=? AND tenant_id=?", ("degraded", skill_id, tid))
+                row["status"] = "degraded"
         return self._decode(dict(row)) if row else None
 
     def record_heal_attempt(self, skill_id: str, tenant_id: str | None = None) -> None:

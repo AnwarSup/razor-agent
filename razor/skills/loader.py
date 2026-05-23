@@ -148,10 +148,10 @@ class SkillLoader:
 
         name = str(frontmatter.get("name", path.parent.name))
         description = str(frontmatter.get("description", ""))
-        triggers = self._to_str_list(frontmatter.get("triggers", []))
-        tags = self._to_str_list(frontmatter.get("tags", []))
+        triggers = [t.lower().strip() for t in self._to_str_list(frontmatter.get("triggers", [])) if t.strip()]
+        tags = [t.lower().strip() for t in self._to_str_list(frontmatter.get("tags", [])) if t.strip()]
         category = str(frontmatter.get("category", ""))
-        confidence = float(frontmatter.get("confidence_threshold", 0.5))
+        confidence = max(0.0, min(float(frontmatter.get("confidence_threshold", 0.5)), 1.0))
 
         return SkillDefinition(
             name=name,
