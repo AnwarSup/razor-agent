@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import threading
 from razor.runtime.planner import ExecutionPlanner, TaskEnvelope
 from razor.runtime.executor import ExecutionResult, ProceduralExecutor, AgentRunner
 from razor.runtime.router import SmartRouter
@@ -69,6 +70,7 @@ class ExecutionEngine:
         self.procedural_executor = ProceduralExecutor(self.skill_registry, self.tool_registry, sandbox=self.sandbox)
         self.agent_runner = None  # instantiated after razor_cut + razor_route below
         self._budget_remaining: dict[str, Any] = {}
+        self._budget_lock = threading.Lock()
         self.tracer = Tracer()
         self.telemetry = Telemetry()
         self.verifier = VerificationEngine()
@@ -176,8 +178,8 @@ class ExecutionEngine:
 
     def run(self, envelope: TaskEnvelope) -> ExecutionResult:
         start = time.perf_counter()
-        self._current_tenant_id = envelope.metadata.get("tenant_id", "system")
-        self._emit("intake", envelope.trace_id, envelope.task_id, status="ok")
+        tenant_id = envelope.metadata.get("tenant_id", "system")
+        self._emit("intake", envelope.trace_id, envelope.task_id, status="ok", metadata={"tenant_id": tenant_id})
 
         # --- Session turn logging: user input ---
         session_id = getattr(envelope, "session_id", None)
@@ -246,7 +248,7 @@ class ExecutionEngine:
                 "metadata": {
                     "subtasks_count": len(compose_result.subtasks),
                     "compose_summary": compose_result.summary,
-                    "tenant_id": getattr(self, "_current_tenant_id", "system"),
+                    "tenant_id": tenant_id,
                 },
             })
             return result
@@ -277,7 +279,6 @@ class ExecutionEngine:
 
         # --- Execute ---
         result: ExecutionResult
-        tenant_id = getattr(self, "_current_tenant_id", "system")
 
         if plan.mode == "procedural":
             # Procedural: no provider needed
@@ -327,8 +328,10 @@ class ExecutionEngine:
         if result.latency_ms == 0:
             result.latency_ms = elapsed_ms
 
-        # --- Budget ---
-        self._deduct_budget(result.cost_estimate_usd)
+        # --- Budget (thread-safe) ---
+        # --- Budget (thread-safe) ---
+        with self._budget_lock:
+            self._deduct_budget(result.cost_estimate_usd)
         self._emit(
             "execution", envelope.trace_id, envelope.task_id,
             mode=result.mode_used, status=result.status,
@@ -371,7 +374,7 @@ class ExecutionEngine:
                     cost_usd=result.cost_estimate_usd,
                     tokens_in=result.token_usage.get("input", 0),
                     tokens_out=result.token_usage.get("output", 0),
-                    tenant_id=getattr(self, "_current_tenant_id", "system"),
+                    tenant_id=tenant_id,
                 ),
                 metadata={"trace_id": envelope.trace_id, "route_reason": result.route_reason},
             )
@@ -414,7 +417,7 @@ class ExecutionEngine:
                 "provider": result.provider_used,
                 "fallback": result.fallback_used,
                 "reason": route.reason,
-                "tenant_id": getattr(self, "_current_tenant_id", "system"),
+                "tenant_id": tenant_id,
             },
         })
 
@@ -507,7 +510,9 @@ class ExecutionEngine:
 
     def _emit(self, component: str, trace_id: str, task_id: str, **fields) -> None:
         metadata = fields.get("metadata", {}) or {}
-        metadata["tenant_id"] = getattr(self, "_current_tenant_id", "system")
+        if "tenant_id" not in metadata:
+            metadata["tenant_id"] = "system"
+        fields["metadata"] = metadata
         fields["metadata"] = metadata
         event = {
             "component": component,

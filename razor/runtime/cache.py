@@ -10,11 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from razor.db import SafeDB
 
 
 @dataclass
@@ -52,10 +53,11 @@ class RazorCache:
         self.similarity_threshold = similarity_threshold
         self.ttl_seconds = ttl_seconds
         self.max_entries = max_entries
+        self.db = SafeDB(self.db_path)
         self._init_db()
 
     def _init_db(self) -> None:
-        with self._conn() as c:
+        with self.db.write() as c:
             c.execute(
                 """
                 CREATE TABLE IF NOT EXISTS razor_cache (
@@ -84,11 +86,6 @@ class RazorCache:
                 "ON razor_cache(tenant_id, input_hash)"
             )
 
-    def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        return conn
-
     @staticmethod
     def _tokens(text: str) -> set[str]:
         return set(re.findall(r"[a-zA-Z0-9_]+", str(text).lower()))
@@ -110,13 +107,11 @@ class RazorCache:
         """Cosine similarity over character trigrams (much better than Jaccard for fuzzy match)."""
         if not a or not b:
             return 0.0
-        # Build trigram frequency vectors
         tri_a = RazorCache._trigrams(" ".join(sorted(a)))
         tri_b = RazorCache._trigrams(" ".join(sorted(b)))
         if not tri_a or not tri_b:
             return 0.0
 
-        # Count frequencies
         freq_a: dict[str, int] = {}
         freq_b: dict[str, int] = {}
         for t in tri_a:
@@ -124,7 +119,6 @@ class RazorCache:
         for t in tri_b:
             freq_b[t] = freq_b.get(t, 0) + 1
 
-        # Cosine: dot(a,b) / (|a| * |b|)
         all_keys = set(freq_a.keys()) | set(freq_b.keys())
         dot = sum(freq_a.get(k, 0) * freq_b.get(k, 0) for k in all_keys)
         mag_a = sum(v * v for v in freq_a.values()) ** 0.5
@@ -139,22 +133,12 @@ class RazorCache:
         input_text: str,
         tenant_id: str = "system",
     ) -> CacheHit | None:
-        """Look up cache by signature + input.
-
-        Args:
-            signature: task signature (e.g. provider+mode+model)
-            input_text: user input text
-            tenant_id: tenant scope
-
-        Returns:
-            CacheHit if a usable cache entry exists, else None.
-        """
+        """Look up cache by signature + input."""
         input_hash = self._hash(input_text)
         now = time.time()
         ttl_floor = now - self.ttl_seconds
 
-        with self._conn() as c:
-            # Tier 1: exact hash match (cheapest)
+        with self.db.write() as c:
             row = c.execute(
                 """
                 SELECT * FROM razor_cache
@@ -180,7 +164,6 @@ class RazorCache:
                     saved_tokens=row["tokens_used"],
                 )
 
-            # Tier 2: fuzzy match by token overlap (scan recent entries)
             q_tokens = self._tokens(input_text)
             if not q_tokens:
                 return None
@@ -194,7 +177,7 @@ class RazorCache:
                 (tenant_id, signature, ttl_floor),
             ).fetchall()
 
-            best: tuple[float, sqlite3.Row] | None = None
+            best: tuple[float, Any] | None = None
             for cand in candidates:
                 try:
                     cand_tokens = set(json.loads(cand["input_tokens"]))
@@ -238,7 +221,7 @@ class RazorCache:
         """Store a fresh LLM response in cache."""
         input_hash = self._hash(input_text)
         tokens = json.dumps(sorted(self._tokens(input_text)))
-        with self._conn() as c:
+        with self.db.write() as c:
             c.execute(
                 """
                 INSERT INTO razor_cache
@@ -260,7 +243,6 @@ class RazorCache:
                     time.time(),
                 ),
             )
-            # Cap at max_entries (delete oldest)
             c.execute(
                 """
                 DELETE FROM razor_cache WHERE id IN (
@@ -274,7 +256,7 @@ class RazorCache:
 
     def stats(self, tenant_id: str = "system") -> dict[str, Any]:
         """Aggregate cache stats for a tenant."""
-        with self._conn() as c:
+        with self.db.read() as c:
             row = c.execute(
                 """
                 SELECT
@@ -295,7 +277,7 @@ class RazorCache:
 
     def clear(self, tenant_id: str | None = None) -> int:
         """Clear cache. Returns rows deleted."""
-        with self._conn() as c:
+        with self.db.write() as c:
             if tenant_id:
                 cur = c.execute(
                     "DELETE FROM razor_cache WHERE tenant_id = ?", (tenant_id,)
