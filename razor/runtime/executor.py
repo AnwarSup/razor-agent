@@ -118,6 +118,8 @@ class ProceduralExecutor:
                         summary="Procedural execution failed: tool missing",
                         provider_used="procedural",
                         model_used="none",
+                        tool_calls=calls,
+                        artifacts=artifacts,
                     )
                 output = tool(**args)
                 calls.append({"tool": tool_name, "args": args, "status": "ok"})

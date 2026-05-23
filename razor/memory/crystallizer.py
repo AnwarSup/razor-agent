@@ -85,4 +85,4 @@ class SkillCrystallizer:
             return "active"
         if stability < 0.5:
             return "candidate"
-        return "candidate"
+        return "stable"
