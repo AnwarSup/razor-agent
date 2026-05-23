@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import copy
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from razor.runtime.executor import AgentRunner
 from razor.runtime.planner import TaskEnvelope, ExecutionPlan

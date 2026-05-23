@@ -42,38 +42,56 @@ class TaskDecomposer:
     def should_decompose(self, user_input: str) -> bool:
         text = user_input.lower()
         hits = sum(1 for t in self.DECOMPOSE_TRIGGERS if t in text)
-        # also decompose if multiple verbs
         verbs = re.findall(r"\b(audit|fix|test|deploy|analyze|build|write|check|"
                            r"cek|benerin|bikin|deploy|audit|tulis|analisis)\b", text)
-        return hits >= 2 or len(verbs) >= 2
+        numbered = len(re.findall(r"(?:^|\n)\s*\d+[\.)]\s+", text))
+        bullets = len(re.findall(r"(?:^|\n)\s*[\-*]\s+", text))
+        return hits >= 2 or len(verbs) >= 2 or numbered >= 2 or bullets >= 2
 
     def decompose(self, user_input: str) -> list[SubTask]:
-        """Naively split by connectors; each part becomes a subtask."""
-        splitters = r"\b(then|and then|after that|next|finally|first|lalu|kemudian|setelah itu|;)\b"
-        parts = [p.strip() for p in re.split(splitters, user_input, flags=re.IGNORECASE) if p.strip()]
-        # filter out connector words
-        connector_words = {"then", "and then", "after that", "next", "finally", "first",
-                           "lalu", "kemudian", "setelah itu", ";"}
-        tasks = [p for p in parts if p.lower() not in connector_words and len(p) > 5]
+        """Split by explicit sequence markers, bullets, numbering, or connectors."""
+        items = self._extract_sequence_items(user_input)
+        if not items:
+            items = self._split_connectors(user_input)
+        if not items:
+            items = [user_input.strip()]
 
-        if len(tasks) <= 1:
-            # fallback: split by comma
-            tasks = [p.strip() for p in user_input.split(",") if len(p.strip()) > 5]
-
-        if not tasks:
-            tasks = [user_input]
-
-        subtasks = []
-        for idx, instruction in enumerate(tasks):
+        subtasks: list[SubTask] = []
+        for idx, instruction in enumerate(items):
             mode, model = self._hint(instruction)
+            deps = [idx - 1] if idx > 0 else []
             subtasks.append(SubTask(
                 index=idx,
                 instruction=instruction,
-                depends_on=[idx - 1] if idx > 0 else [],
+                depends_on=deps,
                 mode_hint=mode,
                 model_hint=model,
             ))
         return subtasks
+
+    def _extract_sequence_items(self, user_input: str) -> list[str]:
+        lines = [line.strip() for line in user_input.splitlines() if line.strip()]
+        if not lines:
+            return []
+
+        extracted: list[str] = []
+        for line in lines:
+            match = re.match(r"^(?:\d+[\.)]|[-*])\s+(.*)$", line)
+            if match:
+                extracted.append(match.group(1).strip())
+        if len(extracted) >= 2:
+            return extracted
+        return []
+
+    def _split_connectors(self, user_input: str) -> list[str]:
+        splitters = r"\b(then|and then|after that|next|finally|first|lalu|kemudian|setelah itu)\b|;"
+        parts = [p.strip() for p in re.split(splitters, user_input, flags=re.IGNORECASE) if p.strip()]
+        connector_words = {"then", "and then", "after that", "next", "finally", "first",
+                           "lalu", "kemudian", "setelah itu", ";"}
+        tasks = [p for p in parts if p.lower() not in connector_words and len(p) > 5]
+        if len(tasks) <= 1:
+            tasks = [p.strip() for p in user_input.split(",") if len(p.strip()) > 5]
+        return tasks
 
     def _hint(self, instruction: str) -> tuple[str, str]:
         text = instruction.lower()
@@ -87,61 +105,169 @@ class TaskDecomposer:
 
 
 class RazorCompose:
-    """Orchestrate multi-step task execution."""
+    """Orchestrate multi-step task execution with DAG-aware dependency scheduling."""
 
     def __init__(self, engine):
         self.engine = engine
         self.decomposer = TaskDecomposer()
 
     def run(self, envelope, parent_trace_id: str | None = None) -> ComposeResult:
+        subtasks = self.decomposer.decompose(envelope.user_input)
+
+        if len(subtasks) <= 1:
+            return self._run_single(subtasks[0], envelope, parent_trace_id)
+
+        return self._execute_dag(subtasks, envelope, parent_trace_id)
+
+    # ------------------------------------------------------------------
+    # Single subtask fast-path
+    # ------------------------------------------------------------------
+
+    def _run_single(self, sub: SubTask, envelope, parent_trace_id: str | None) -> ComposeResult:
         from razor.runtime.planner import TaskEnvelope
 
-        subtasks = self.decomposer.decompose(envelope.user_input)
-        outputs: list[str] = []
+        sub_envelope = TaskEnvelope(
+            user_input=sub.instruction,
+            source="compose",
+            constraints={"forced_mode": sub.mode_hint},
+            metadata={"parent_trace_id": parent_trace_id, "subtask_index": sub.index, "depends_on": sub.depends_on},
+        )
+        sub.status = "running"
+        result = self.engine.run(sub_envelope)
+        sub.status = result.status
+        sub.result = result.summary
+        return ComposeResult(
+            task_id=envelope.task_id,
+            subtasks=[sub],
+            outputs=[result.summary or ""],
+            total_cost_usd=result.cost_estimate_usd,
+            total_tokens=result.token_usage.get("input", 0) + result.token_usage.get("output", 0),
+            tokens_saved=result.saved_tokens_estimate,
+            summary="1/1 subtask completed" if result.status in ("completed", "partial") else "1/1 subtask failed",
+            status=result.status,
+        )
+
+    # ------------------------------------------------------------------
+    # DAG-aware scheduler
+    # ------------------------------------------------------------------
+
+    def _execute_dag(self, subtasks: list[SubTask], envelope, parent_trace_id: str | None) -> ComposeResult:
+        """Execute subtasks respecting dependency graph.
+
+        - Topological ordering: only run a task when all its depends_on are completed.
+        - Failure propagation: if a task fails, all transitive dependents are skipped.
+        - Ready tasks with no inter-dependency are eligible for parallel execution
+          (currently sequential for engine thread-safety; parallel-ready via max_workers).
+        """
+        from razor.runtime.planner import TaskEnvelope
+
+        task_map: dict[int, SubTask] = {st.index: st for st in subtasks}
+        completed: set[int] = set()
+        failed: set[int] = set()
+        skipped: set[int] = set()
+        outputs_map: dict[int, str] = {}
         total_cost = 0.0
         total_tokens = 0
         tokens_saved = 0
-        context_carry = ""
 
-        for sub in subtasks:
-            # inject prior output as context prefix
-            instruction = sub.instruction
-            if context_carry:
-                instruction = f"[Context: {context_carry[:400]}]\n{instruction}"
+        # Build reverse-dependency map: which tasks depend on each task
+        dependents: dict[int, list[int]] = {st.index: [] for st in subtasks}
+        for st in subtasks:
+            for dep_idx in st.depends_on:
+                if dep_idx in dependents:
+                    dependents[dep_idx].append(st.index)
 
-            sub_envelope = TaskEnvelope(
-                user_input=instruction,
-                source="compose",
-                constraints={"forced_mode": sub.mode_hint},
-                metadata={"parent_trace_id": parent_trace_id, "subtask_index": sub.index},
-            )
+        def mark_skipped_recursive(idx: int) -> None:
+            """Skip task and all transitive dependents."""
+            if idx in skipped or idx in completed or idx in failed:
+                return
+            skipped.add(idx)
+            task_map[idx].status = "skipped"
+            task_map[idx].result = "[SKIPPED] dependency failed"
+            for child_idx in dependents.get(idx, []):
+                mark_skipped_recursive(child_idx)
 
-            try:
-                sub.status = "running"
-                result = self.engine.run(sub_envelope)
-                sub.status = result.status
-                sub.result = result.summary
-                outputs.append(result.summary or "")
-                total_cost += result.cost_estimate_usd
-                total_tokens += result.token_usage.get("input", 0) + result.token_usage.get("output", 0)
-                tokens_saved += result.saved_tokens_estimate
-                context_carry = result.summary or instruction
-            except Exception as exc:
-                sub.status = "failed"
-                sub.result = str(exc)
-                outputs.append(f"[ERROR] {exc}")
-                context_carry = ""
+        def get_ready() -> list[SubTask]:
+            """Return tasks whose all dependencies are completed."""
+            return [
+                st for st in subtasks
+                if st.index not in completed
+                and st.index not in failed
+                and st.index not in skipped
+                and all(dep in completed for dep in st.depends_on)
+            ]
 
-        completed = sum(1 for s in subtasks if s.status in ("completed", "partial"))
-        overall = "completed" if completed == len(subtasks) else ("partial" if completed > 0 else "failed")
+        # Execute in topological waves
+        while True:
+            ready = get_ready()
+            if not ready:
+                break
+
+            for sub in ready:
+                instruction = sub.instruction
+                # Inject context from completed dependencies
+                dep_outputs = [outputs_map[d] for d in sub.depends_on if d in outputs_map]
+                if dep_outputs:
+                    ctx = " | ".join(o[:200] for o in dep_outputs)
+                    instruction = f"[Context: {ctx}]\n{instruction}"
+
+                sub_envelope = TaskEnvelope(
+                    user_input=instruction,
+                    source="compose",
+                    constraints={"forced_mode": sub.mode_hint},
+                    metadata={
+                        "parent_trace_id": parent_trace_id,
+                        "subtask_index": sub.index,
+                        "depends_on": sub.depends_on,
+                    },
+                )
+
+                try:
+                    sub.status = "running"
+                    result = self.engine.run(sub_envelope)
+                    sub.status = result.status
+                    sub.result = result.summary
+                    outputs_map[sub.index] = result.summary or instruction
+                    total_cost += result.cost_estimate_usd
+                    total_tokens += result.token_usage.get("input", 0) + result.token_usage.get("output", 0)
+                    tokens_saved += result.saved_tokens_estimate
+
+                    if result.status in ("completed", "partial"):
+                        completed.add(sub.index)
+                    else:
+                        failed.add(sub.index)
+                        mark_skipped_recursive(sub.index)
+                except Exception as exc:
+                    sub.status = "failed"
+                    sub.result = str(exc)
+                    failed.add(sub.index)
+                    mark_skipped_recursive(sub.index)
+
+        # Final sweep: any task not reached is skipped
+        for st in subtasks:
+            if st.index not in completed and st.index not in failed and st.index not in skipped:
+                skipped.add(st.index)
+                st.status = "skipped"
+                st.result = "[SKIPPED] unreachable"
+
+        # Build ordered outputs
+        ordered_outputs = [outputs_map.get(st.index, f"[{st.status.upper()}]") for st in subtasks]
+        completed_count = len(completed)
+        total = len(subtasks)
+        if completed_count == total:
+            overall = "completed"
+        elif completed_count > 0:
+            overall = "partial"
+        else:
+            overall = "failed"
 
         return ComposeResult(
             task_id=envelope.task_id,
             subtasks=subtasks,
-            outputs=outputs,
+            outputs=ordered_outputs,
             total_cost_usd=total_cost,
             total_tokens=total_tokens,
             tokens_saved=tokens_saved,
-            summary=f"{completed}/{len(subtasks)} subtasks completed",
+            summary=f"{completed_count}/{total} subtasks completed (failed={len(failed)}, skipped={len(skipped)})",
             status=overall,
         )

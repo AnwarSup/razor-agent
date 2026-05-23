@@ -116,6 +116,24 @@ class ExecutionEngine:
         composer = RazorCompose(self)
         return composer.run(envelope, parent_trace_id=envelope.trace_id)
 
+    def _compose_to_execution_result(self, cr: "ComposeResult", envelope, plan) -> ExecutionResult:
+        """Convert a ComposeResult into a canonical ExecutionResult for uniform downstream handling."""
+        return ExecutionResult(
+            task_id=envelope.task_id,
+            trace_id=envelope.trace_id,
+            status=cr.status,
+            mode_used="compose",
+            summary=cr.summary,
+            token_usage={"input": cr.total_tokens, "output": 0},
+            cost_estimate_usd=cr.total_cost_usd,
+            saved_tokens_estimate=cr.tokens_saved,
+            metadata={
+                "subtasks_count": len(cr.subtasks),
+                "subtask_statuses": [s.status for s in cr.subtasks],
+                "compose_task_id": cr.task_id,
+            },
+        )
+
     def delegate(self, task: "SubAgentTask") -> "SubAgentResult":
         """Delegate a single task to a subagent.
 
@@ -204,6 +222,34 @@ class ExecutionEngine:
             mode=plan.mode, selected_model=plan.selected_model,
             status="ok", estimated_cost=plan.estimated_cost_usd,
         )
+
+        # --- Compose gate: auto-route to DAG execution if decomposition needed ---
+        if plan.needs_decomposition:
+            compose_result = self.compose(envelope)
+            result = self._compose_to_execution_result(compose_result, envelope, plan)
+            self._emit(
+                "compose", envelope.trace_id, envelope.task_id,
+                status=compose_result.status, subtasks=len(compose_result.subtasks),
+            )
+            # Episodic save for composed task
+            self.episodic.save({
+                "trace_id": envelope.trace_id,
+                "task_id": envelope.task_id,
+                "user_input": envelope.user_input,
+                "plan_mode": "compose",
+                "plan_model": "multi",
+                "result_status": compose_result.status,
+                "token_input": compose_result.total_tokens,
+                "token_output": 0,
+                "cost_usd": compose_result.total_cost_usd,
+                "latency_ms": 0,
+                "metadata": {
+                    "subtasks_count": len(compose_result.subtasks),
+                    "compose_summary": compose_result.summary,
+                    "tenant_id": getattr(self, "_current_tenant_id", "system"),
+                },
+            })
+            return result
 
         # --- Policy gate ---
         policy = self.policy.evaluate(envelope, plan)

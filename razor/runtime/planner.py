@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
+from dataclasses import asdict
+from razor.runtime.compose import TaskDecomposer
 
 
 @dataclass
@@ -105,30 +107,39 @@ class ExecutionPlanner:
         determinism = self._score_determinism(envelope, retrieval_context)
 
         if determinism > 0.7 and complexity < 0.4:
-            return ExecutionPlan(
+            result_plan = ExecutionPlan(
                 mode="hybrid",
                 selected_model="free",
                 reasoning_summary="Low complexity, moderate determinism — hybrid with cheap model",
                 estimated_cost_usd=0.05,
                 estimated_tokens=2000,
             )
-
-        if complexity < 0.35:
-            return ExecutionPlan(
+        elif complexity < 0.35:
+            result_plan = ExecutionPlan(
                 mode="hybrid",
                 selected_model="free",
                 reasoning_summary="Cheap-first path — task is small enough for compact free-model execution",
                 estimated_cost_usd=0.02,
                 estimated_tokens=800,
             )
+        else:
+            result_plan = ExecutionPlan(
+                mode="agentic",
+                selected_model="premium",
+                reasoning_summary="High complexity or low determinism — full agentic execution",
+                estimated_cost_usd=0.5,
+                estimated_tokens=10000,
+            )
 
-        return ExecutionPlan(
-            mode="agentic",
-            selected_model="premium",
-            reasoning_summary="High complexity or low determinism — full agentic execution",
-            estimated_cost_usd=0.5,
-            estimated_tokens=10000,
-        )
+        # --- Decomposition gate ---
+        decomposer = TaskDecomposer()
+        if decomposer.should_decompose(envelope.user_input):
+            subtasks = decomposer.decompose(envelope.user_input)
+            result_plan.needs_decomposition = True
+            result_plan.subtasks = [asdict(st) for st in subtasks]
+            result_plan.reasoning_summary += f" | decomposed into {len(subtasks)} subtasks"
+
+        return result_plan
 
     def _skill_confidence(self, skill: dict) -> float:
         return skill.get("stability_score", 0.0)
