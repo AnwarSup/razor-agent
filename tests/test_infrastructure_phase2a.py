@@ -33,13 +33,16 @@ from razor.webhooks.dispatcher import WebhookDispatcher, sign_payload
 # 1. Config — RazorConfig
 # ---------------------------------------------------------------------------
 class TestRazorConfig:
-    def test_default_config_has_three_providers(self):
+    def test_default_config_has_reference_grade_provider_stack(self):
         cfg = RazorConfig.default()
-        assert len(cfg.providers) == 3
+        assert len(cfg.providers) == 5
         names = [p.name for p in cfg.providers]
+        assert "freemodel" in names
+        assert "freemodel-claude" in names
         assert "mimo-free" in names
         assert "openai" in names
         assert "anthropic" in names
+        assert cfg.fallback_providers[:2] == ["freemodel", "freemodel-claude"]
 
     def test_default_config_values(self):
         cfg = RazorConfig.default()
@@ -51,21 +54,21 @@ class TestRazorConfig:
 
     def test_default_budget_config(self):
         cfg = RazorConfig.default()
-        assert cfg.budget.token_ceiling is None
-        assert cfg.budget.cost_ceiling_usd is None
+        assert cfg.budget.token_ceiling == 120000
+        assert cfg.budget.cost_ceiling_usd == 1.0
         assert cfg.budget.max_retries == 3
         assert cfg.budget.prefer_procedural is True
 
     def test_default_policy_config(self):
         cfg = RazorConfig.default()
         assert cfg.policy.allow_network is True
-        assert cfg.policy.max_spend_per_task_usd == 5.0
+        assert cfg.policy.max_spend_per_task_usd == 1.0
         assert cfg.policy.blocked_domains == []
 
     def test_from_file_missing_returns_default(self, tmp_path: Path):
         cfg = RazorConfig.from_file(tmp_path / "nonexistent.yaml")
         assert cfg.default_mode == "hybrid"
-        assert len(cfg.providers) == 3
+        assert len(cfg.providers) == 5
 
     def test_from_file_loads_yaml(self, tmp_path: Path):
         data = {
@@ -91,7 +94,7 @@ class TestRazorConfig:
         cfg_path = tmp_path / "empty.yaml"
         cfg_path.write_text("")
         cfg = RazorConfig.from_file(cfg_path)
-        assert len(cfg.providers) == 3  # falls back to default
+        assert len(cfg.providers) == 5  # falls back to default
 
     def test_to_file_roundtrip(self, tmp_path: Path):
         cfg = RazorConfig(

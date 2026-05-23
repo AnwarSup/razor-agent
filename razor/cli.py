@@ -1207,8 +1207,28 @@ def gateway_platforms():
 
 
 def _load_gateway_config(path: str | None) -> dict:
-    """Load gateway configuration from YAML/JSON file."""
+    """Load gateway configuration from YAML/JSON file.
+
+    Expands ${ENV_VAR} placeholders recursively so secrets can stay out of disk
+    while still being referenced from gateway.yaml.
+    """
     import json as _json
+    import os
+    import re
+
+    env_ref = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+    def _expand(value):
+        if isinstance(value, str):
+            match = env_ref.match(value.strip())
+            if match:
+                return os.environ.get(match.group(1)) or None
+            return value
+        if isinstance(value, dict):
+            return {k: _expand(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_expand(v) for v in value]
+        return value
 
     if path:
         p = Path(path)
@@ -1225,15 +1245,23 @@ def _load_gateway_config(path: str | None) -> dict:
         return {}
 
     try:
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(p.parent / ".env")
+        except Exception:
+            pass
+
         text = p.read_text(encoding="utf-8")
         if p.suffix in (".yaml", ".yml"):
             try:
                 import yaml
-                return yaml.safe_load(text) or {}
+                loaded = yaml.safe_load(text) or {}
             except ImportError:
                 return {}
         else:
-            return _json.loads(text)
+            loaded = _json.loads(text)
+        expanded = _expand(loaded)
+        return expanded if isinstance(expanded, dict) else {}
     except Exception as e:
         console.print(f"[yellow]Warning: Failed to load gateway config from {p}: {e}[/yellow]")
         return {}

@@ -18,7 +18,7 @@ from click.testing import CliRunner
 # ---------------------------------------------------------------------------
 # Import CLI entry-point
 # ---------------------------------------------------------------------------
-from razor.cli import main as cli
+from razor.cli import main as cli, _load_gateway_config
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +510,7 @@ class TestNotifyCommand:
         assert result.exit_code == 0
         assert "telegram" in result.output.lower()
 
-    def test_notify_no_message_no_stdin_shows_error(self, runner):
+    def test_no_message_no_stdin_shows_error(self, runner):
         eng = _make_mock_engine()
         with _patch_engine(eng):
             result = runner.invoke(cli, ["notify"])
@@ -534,6 +534,20 @@ class TestNotifyCommand:
             result = runner.invoke(cli, ["notify", "Alert!", "--all"])
         assert result.exit_code == 0
         mock_notify.assert_called_once_with("Alert!")
+
+    def test_load_gateway_config_expands_env_refs(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+        p = tmp_path / "gateway.yaml"
+        p.write_text(
+            "telegram:\n"
+            "  bot_token: ${TELEGRAM_BOT_TOKEN}\n"
+            "  allowed_users: ['1444569952']\n",
+            encoding="utf-8",
+        )
+
+        cfg = _load_gateway_config(str(p))
+        assert cfg["telegram"]["bot_token"] == "123:abc"
+        assert cfg["telegram"]["allowed_users"] == ["1444569952"]
 
 
 # ===================================================================

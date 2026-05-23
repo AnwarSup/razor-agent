@@ -148,6 +148,20 @@ razor providers
 # Output must show at least one "Available: yes"
 ```
 
+### Default Config Shape
+
+`razor init` writes `~/.config/razor/config.yaml` with production-grade defaults inspired by Hermes, OpenClaw, and modern agent runtimes:
+
+- `providers` + `fallback_providers` — FreeModel first, MiMo as free coding-tool fallback, OpenAI/Anthropic premium fallbacks.
+- `agent` — max turns, gateway timeout, API retry budget, tool-use enforcement, image input mode.
+- `budget` + `policy` — token/cost ceilings, premium-call limits, approval triggers for risky side effects.
+- `compression` — RazorCut always-on context surgery with preservation of paths, errors, commands, constraints, addresses, and costs.
+- `gateway` — Telegram/Discord-ready session settings and persona path.
+- `workspace` — OpenClaw-style prompt files: `AGENTS.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md`, plus skills/hooks/learnings directories.
+- `tools`, `security`, `observability`, `memory` — explicit output caps, secret hygiene, proof bundles, replay, traces, and long-term memory stores.
+
+Secrets stay in env vars (`${FREEMODEL_API_KEY}`, `${OPENAI_API_KEY}`, etc.); config files are written with `0600` permissions.
+
 ### Run
 
 ```bash

@@ -3,7 +3,23 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
+
+_ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+
+def _resolve_secret(value: Any) -> Any:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    match = _ENV_REF_RE.match(value.strip())
+    if match:
+        return os.environ.get(match.group(1)) or None
+    return value
+
+
 
 from razor.providers.base import BaseProvider
 from razor.providers.llm.openai_compat import OpenAICompatibleProvider
@@ -21,10 +37,11 @@ class ProviderFactory:
         """Create providers from environment variables."""
         providers: list[BaseProvider] = []
 
-        # OpenAI
+        # OpenAI (or any OpenAI-compatible endpoint via OPENAI_BASE_URL)
         if os.environ.get("OPENAI_API_KEY"):
             providers.append(OpenAICompatibleProvider(
                 api_key=os.environ.get("OPENAI_API_KEY"),
+                base_url=os.environ.get("OPENAI_BASE_URL"),
                 model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
                 provider_name="openai",
                 priority=2,
@@ -115,27 +132,40 @@ class ProviderFactory:
             if kind != "llm":
                 continue
 
-            if name == "openai" or "openai" in name.lower():
+            extra = getattr(pc, "extra", {}) or {}
+            api_format = str(extra.get("api_format", "")).lower()
+            lname = name.lower()
+            api_key = _resolve_secret(getattr(pc, "api_key", None))
+            base_url = _resolve_secret(getattr(pc, "base_url", None))
+            model = _resolve_secret(getattr(pc, "model", None))
+
+            if api_format == "anthropic" or name == "anthropic" or "claude" in lname:
+                providers.append(AnthropicProvider(
+                    api_key=api_key,
+                    base_url=base_url,
+                    model=model or extra.get("fallback_model") or "claude-3-5-sonnet-20240620",
+                    provider_name=name,
+                    priority=getattr(pc, "priority", 3),
+                    cost_per_1k_tokens=extra.get("cost_per_1k_tokens", 3.0),
+                    intelligence=extra.get("intelligence", 0.96),
+                    is_free=getattr(pc, "is_free", False),
+                ))
+            elif api_format == "openai" or name == "openai" or "openai" in lname or "freemodel" in lname:
                 providers.append(OpenAICompatibleProvider(
-                    api_key=getattr(pc, "api_key"),
-                    base_url=getattr(pc, "base_url"),
-                    model=getattr(pc, "model", "gpt-4o-mini"),
+                    api_key=api_key,
+                    base_url=base_url,
+                    model=model or extra.get("fallback_model") or "gpt-4o-mini",
                     provider_name=name,
                     priority=getattr(pc, "priority", 2),
-                    cost_per_1k_tokens=getattr(pc, "extra", {}).get("cost_per_1k_tokens", 0.15),
+                    cost_per_1k_tokens=extra.get("cost_per_1k_tokens", 0.15),
+                    intelligence=extra.get("intelligence", 0.85),
+                    is_free=getattr(pc, "is_free", False),
                 ))
-            elif name == "anthropic" or "claude" in name.lower():
-                providers.append(AnthropicProvider(
-                    api_key=getattr(pc, "api_key"),
-                    model=getattr(pc, "model", "claude-3-5-sonnet-20240620"),
-                    priority=getattr(pc, "priority", 3),
-                    cost_per_1k_tokens=getattr(pc, "extra", {}).get("cost_per_1k_tokens", 3.0),
-                ))
-            elif name == "mimo" or "mimo" in name.lower():
+            elif name == "mimo" or "mimo" in lname:
                 providers.append(MiMoProvider(
-                    api_key=getattr(pc, "api_key"),
-                    base_url=getattr(pc, "base_url"),
-                    model=getattr(pc, "model", "mi-mo-v2.5"),
+                    api_key=api_key,
+                    base_url=base_url,
+                    model=model or extra.get("fallback_model") or "mi-mo-v2.5",
                     is_free=getattr(pc, "is_free", False),
                 ))
 
