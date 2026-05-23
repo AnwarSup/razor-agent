@@ -34,12 +34,8 @@ def main(ctx, config, debug):
     ctx.obj["config"] = cfg
     ctx.obj["engine"] = ExecutionEngine(config=cfg)
 
-    engine = ctx.obj["engine"]
-    for pc in cfg.providers:
-        if pc.name.startswith("mimo"):
-            engine.register_provider(MiMoProvider(api_key=pc.api_key, is_free=pc.is_free))
-        elif pc.name == "openai":
-            engine.register_provider(OpenAIProvider(api_key=pc.api_key))
+    # Provider registration handled by Engine.__init__ via ProviderFactory
+    # No duplicate registration needed here
 
     if ctx.invoked_subcommand is None:
         welcome = (
@@ -54,12 +50,27 @@ def main(ctx, config, debug):
 @click.argument("task")
 @click.option("--mode", type=click.Choice(["procedural", "hybrid", "agentic"]), help="Force execution mode")
 @click.option("--budget", type=float, help="Cost ceiling in USD")
+@click.option("--file", "-f", "context_file", type=click.Path(exists=True), help="Include file content as context")
+@click.option("--context", "-c", "extra_context", type=str, help="Additional context string")
 @click.pass_context
-def run(ctx, task, mode, budget):
+def run(ctx, task, mode, budget, context_file, extra_context):
     """Execute a task through Razor Agent."""
     engine = ctx.obj["engine"]
+    
+    # Build user_input with optional file/context
+    user_input = task
+    if context_file:
+        try:
+            file_content = Path(context_file).read_text(encoding="utf-8")
+            user_input = f"{task}\n\n--- File: {context_file} ---\n{file_content}\n--- End File ---"
+        except Exception as e:
+            console.print(f"[red]Error reading file:[/red] {e}")
+            return
+    elif extra_context:
+        user_input = f"{task}\n\n--- Context ---\n{extra_context}\n--- End Context ---"
+    
     envelope = TaskEnvelope(
-        user_input=task,
+        user_input=user_input,
         source="cli",
         budget={"cost_ceiling_usd": budget} if budget else {},
     )
@@ -531,12 +542,27 @@ def doctor():
     except ImportError:
         checks.append(("httpx installed", False, "pip install httpx"))
 
-    # 6. Provider availability
+    # 6. Provider availability (distinguish real vs stub)
     from razor.providers.factory import ProviderFactory
     try:
         providers = ProviderFactory.from_env()
-        avail = [p for p in providers if p.is_available()]
-        checks.append(("LLM providers", len(avail) > 0, f"{len(avail)}/{len(providers)} available"))
+        real_avail = []
+        stub_only = []
+        for p in providers:
+            if p.is_available():
+                # Check if provider has real API key (not just stub mode)
+                has_key = getattr(p, '_api_key', None) or getattr(p, 'api_key', None)
+                if has_key:
+                    real_avail.append(p)
+                else:
+                    stub_only.append(p)
+        
+        if real_avail:
+            checks.append(("LLM providers (real)", True, f"{len(real_avail)} with API key"))
+        if stub_only:
+            checks.append(("LLM providers (stub)", True, f"{len(stub_only)} free stub (no API key)"))
+        if not real_avail and not stub_only:
+            checks.append(("LLM providers", False, "none available"))
     except Exception as e:
         checks.append(("LLM providers", False, str(e)[:60]))
 
