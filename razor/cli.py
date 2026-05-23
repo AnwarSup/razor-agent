@@ -1026,15 +1026,32 @@ def persona_set(ctx, key, value):
 
     identity = load_persona(config_dir) if persona_file.exists() else default_identity()
 
-    if not hasattr(identity, key):
+    # Allowlist: only settable fields (no internal metadata)
+    _ALLOWED_FIELDS = {
+        "name", "tagline", "version", "tone", "language", "formality",
+        "traits", "rules", "support_topics",
+    }
+    if key not in _ALLOWED_FIELDS:
         console.print(f"[red]Unknown field: {key}[/red]")
-        console.print(f"Available: name, tagline, tone, language, formality")
+        console.print(f"Available: {', '.join(sorted(_ALLOWED_FIELDS))}")
         return
 
-    # Type coercion
+    # Type coercion based on current field type
     current = getattr(identity, key)
     if isinstance(current, list):
         value = [v.strip() for v in value.split(",")]
+    elif isinstance(current, int):
+        try:
+            value = int(value)
+        except ValueError:
+            console.print(f"[red]Field '{key}' requires an integer value, got: {value}[/red]")
+            return
+    elif isinstance(current, float):
+        try:
+            value = float(value)
+        except ValueError:
+            console.print(f"[red]Field '{key}' requires a numeric value, got: {value}[/red]")
+            return
 
     setattr(identity, key, value)
     save_persona(identity, config_dir)
@@ -1198,7 +1215,8 @@ def _load_gateway_config(path: str | None) -> dict:
                 return {}
         else:
             return _json.loads(text)
-    except Exception:
+    except Exception as e:
+        console.print(f"[yellow]Warning: Failed to load gateway config from {p}: {e}[/yellow]")
         return {}
 
 

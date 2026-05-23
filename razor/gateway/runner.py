@@ -204,7 +204,7 @@ class GatewayRunner:
                 return PlatformResponse(text=result)
             except Exception as e:
                 logger.error("Gateway: executor error: %s", e)
-                return PlatformResponse(text="Error: " + str(e))
+                return PlatformResponse(text="Sorry, I encountered an error processing your request. Please try again.")
 
         # Fallback: echo mode
         return PlatformResponse(

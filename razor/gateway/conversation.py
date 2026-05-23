@@ -64,9 +64,12 @@ class ConversationSession:
         self.messages.clear()
         self.last_active = time.time()
 
-    @property
     def is_stale(self, timeout: float = 3600.0) -> bool:
-        """Check if session has been inactive for too long."""
+        """Check if session has been inactive for too long.
+
+        Args:
+            timeout: Seconds of inactivity before stale (default 3600 = 1 hour).
+        """
         return (time.time() - self.last_active) > timeout
 
 
