@@ -569,5 +569,131 @@ def doctor():
         console.print("\n[yellow bold]Some checks failed. Review the issues above.[/yellow bold]")
 
 
+@main.command()
+@click.argument("trace_id")
+@click.pass_context
+def timeline(ctx, trace_id):
+    """Show execution timeline for a trace as a rich table."""
+    engine = ctx.obj["engine"]
+    events = engine.tracer.get_trace(trace_id)
+    if not events:
+        console.print(f"[red]No events found for trace: {trace_id}[/red]")
+        return
+
+    table = Table(title=f"Execution Timeline — {trace_id[:32]}")
+    table.add_column("#", style="dim", width=3)
+    table.add_column("Component", style="cyan", width=16)
+    table.add_column("Event", style="magenta", width=20)
+    table.add_column("Status", width=10)
+    table.add_column("Latency", justify="right", width=10)
+    table.add_column("Tokens In", justify="right", width=10)
+    table.add_column("Tokens Out", justify="right", width=11)
+    table.add_column("Time", style="dim", width=20)
+
+    total_latency = 0
+    total_in = 0
+    total_out = 0
+
+    for idx, ev in enumerate(events, 1):
+        status = ev.get("status", "")
+        status_color = {"ok": "green", "completed": "green", "failed": "red", "fallback": "yellow", "blocked": "red"}.get(status, "white")
+        latency = ev.get("latency_ms", 0) or 0
+        tok_in = ev.get("token_in", 0) or 0
+        tok_out = ev.get("token_out", 0) or 0
+        total_latency += latency
+        total_in += tok_in
+        total_out += tok_out
+        ts = str(ev.get("timestamp", ""))[:19]
+
+        table.add_row(
+            str(idx),
+            ev.get("component", "-"),
+            ev.get("event", "-"),
+            f"[{status_color}]{status}[/{status_color}]",
+            f"{latency}ms" if latency else "-",
+            str(tok_in) if tok_in else "-",
+            str(tok_out) if tok_out else "-",
+            ts,
+        )
+
+    console.print()
+    console.print(table)
+    console.print(
+        f"\n[bold]Total:[/bold] {len(events)} steps, "
+        f"{total_latency}ms latency, "
+        f"{total_in} tokens in, {total_out} tokens out"
+    )
+
+
+@main.command()
+@click.option("--status-filter", default=None, help="Filter by status (active, degraded, candidate, failed)")
+@click.pass_context
+def skill_gallery(ctx, status_filter):
+    """Browse skill lifecycle gallery — skills grouped by status."""
+    import sqlite3 as _sqlite3
+    from pathlib import Path as _Path
+
+    db_path = _Path("~/.config/razor/procedural.db").expanduser()
+    if not db_path.exists():
+        console.print("[yellow]No procedural skills database found.[/yellow]")
+        return
+
+    with _sqlite3.connect(str(db_path)) as conn:
+        conn.row_factory = _sqlite3.Row
+        if status_filter:
+            rows = conn.execute(
+                "SELECT skill_id, title, status, stability_score, success_count, failure_count, "
+                "total_uses, last_used FROM skills WHERE status=? ORDER BY stability_score DESC",
+                (status_filter,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT skill_id, title, status, stability_score, success_count, failure_count, "
+                "total_uses, last_used FROM skills ORDER BY status, stability_score DESC"
+            ).fetchall()
+
+    if not rows:
+        console.print("[yellow]No skills found.[/yellow]")
+        return
+
+    table = Table(title="Skill Gallery")
+    table.add_column("ID", style="dim", width=24)
+    table.add_column("Title", style="cyan", width=40)
+    table.add_column("Status", width=10)
+    table.add_column("Stability", justify="right", width=10)
+    table.add_column("Success", justify="right", width=8)
+    table.add_column("Fail", justify="right", width=6)
+    table.add_column("Uses", justify="right", width=6)
+    table.add_column("Last Used", style="dim", width=20)
+
+    status_colors = {
+        "active": "green", "degraded": "yellow", "candidate": "blue",
+        "failed": "red", "inactive": "dim",
+    }
+
+    for r in rows:
+        s = r["status"] or "unknown"
+        color = status_colors.get(s, "white")
+        table.add_row(
+            (r["skill_id"] or "")[:24],
+            (r["title"] or "")[:40],
+            f"[{color}]{s}[/{color}]",
+            f"{r['stability_score'] or 0:.2f}",
+            str(r["success_count"] or 0),
+            str(r["failure_count"] or 0),
+            str(r["total_uses"] or 0),
+            str(r["last_used"] or "-")[:19],
+        )
+
+    console.print()
+    console.print(table)
+
+    # Summary
+    from collections import Counter
+    counts = Counter(r["status"] for r in rows)
+    summary = " | ".join(f"{status_colors.get(s, 'white')}:{c}" for s, c in counts.items())
+    console.print(f"\n[bold]Total: {len(rows)} skills[/bold] ({summary})")
+
+
 if __name__ == "__main__":
     main()
