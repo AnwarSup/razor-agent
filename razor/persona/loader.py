@@ -75,19 +75,23 @@ def _read_file(path: Path) -> dict[str, Any] | None:
                 # Fall back to JSON if PyYAML not installed
                 return None
             with open(path, encoding="utf-8") as f:
-                return yaml.safe_load(f)
+                data = yaml.safe_load(f)
+                return data if isinstance(data, dict) else None
         elif suffix == ".json":
             with open(path, encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+                return data if isinstance(data, dict) else None
         else:
             # Try JSON first, then YAML
             text = path.read_text(encoding="utf-8")
             try:
-                return json.loads(text)
+                data = json.loads(text)
+                return data if isinstance(data, dict) else None
             except json.JSONDecodeError:
                 try:
                     import yaml
-                    return yaml.safe_load(text)
+                    data = yaml.safe_load(text)
+                    return data if isinstance(data, dict) else None
                 except ImportError:
                     return None
     except (OSError, json.JSONDecodeError, Exception):

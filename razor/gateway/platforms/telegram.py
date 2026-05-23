@@ -23,6 +23,7 @@ class TelegramPlatform(BasePlatform):
     Config:
         bot_token: Telegram Bot API token (required)
         allowed_users: list of user IDs allowed to interact (optional, empty = all)
+        allowed_chats: list of chat IDs allowed for inbound/outbound messages (optional, empty = all)
         parse_mode: default parse mode for responses ("markdown", "html")
         poll_timeout: long-polling timeout in seconds
     """
@@ -36,6 +37,7 @@ class TelegramPlatform(BasePlatform):
         self._offset: int = 0
         self._client: httpx.Client | None = None
         self._allowed_users: set[str] = set(self.config.get("allowed_users", []))
+        self._allowed_chats: set[str] = set(self.config.get("allowed_chats", []))
         self._parse_mode: str = self.config.get("parse_mode", "markdown")
         self._poll_timeout: int = self.config.get("poll_timeout", 30)
 
@@ -103,9 +105,12 @@ class TelegramPlatform(BasePlatform):
                 if not raw_msg:
                     continue
 
-                # Filter by allowed users
+                # Filter by allowed users/chats
                 user_id = str(raw_msg.get("from", {}).get("id", ""))
+                chat_id = str(raw_msg.get("chat", {}).get("id", ""))
                 if self._allowed_users and user_id not in self._allowed_users:
+                    continue
+                if self._allowed_chats and chat_id not in self._allowed_chats:
                     continue
 
                 msg = self._parse_message(raw_msg)
@@ -128,6 +133,9 @@ class TelegramPlatform(BasePlatform):
     ) -> bool:
         """Send a message to a Telegram chat."""
         if not self._client:
+            return False
+        if self._allowed_chats and str(chat_id) not in self._allowed_chats:
+            logger.warning("Telegram: blocked outbound send to non-allowed chat %s", chat_id)
             return False
 
         try:
@@ -235,6 +243,7 @@ class TelegramPlatform(BasePlatform):
         base.update({
             "bot_configured": bool(self._token),
             "allowed_users": len(self._allowed_users),
+            "allowed_chats": len(self._allowed_chats),
             "poll_offset": self._offset,
         })
         return base

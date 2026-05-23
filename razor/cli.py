@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -1148,10 +1149,28 @@ def gateway_run(ctx, platform, config_path):
     engine_obj = ctx.obj.get("engine")
     if engine_obj:
         def _execute(user_input: str, system_prompt: str, context: dict) -> str:
+            session_id = context.get("session_id")
+            enriched_input = (
+                user_input
+                + "\n\n--- Gateway Context ---\n"
+                + "system_prompt:\n"
+                + system_prompt
+                + "\n\nconversation_history:\n"
+                + json.dumps(context.get("history", []), ensure_ascii=False)
+                + "\n--- End Gateway Context ---"
+            )
             envelope = TaskEnvelope(
-                task=user_input,
-                context={"system_prompt": system_prompt, "gateway_context": context},
-                mode="hybrid",
+                user_input=enriched_input,
+                source="gateway:" + str(context.get("platform", "unknown")),
+                constraints={"forced_mode": "hybrid"},
+                metadata={
+                    "tenant_id": str(context.get("user_id") or "gateway"),
+                    "gateway": True,
+                    "platform": context.get("platform"),
+                    "user_id": context.get("user_id"),
+                    "username": context.get("username"),
+                },
+                session_id=session_id,
             )
             result = engine_obj.run(envelope)
             return result.summary or str(result)
@@ -1180,7 +1199,7 @@ def gateway_platforms():
     table.add_column("Status", style="white")
 
     table.add_row("Telegram", "TELEGRAM_BOT_TOKEN", "Polling", "✅ Ready")
-    table.add_row("Discord", "DISCORD_BOT_TOKEN", "HTTP Poll", "✅ Ready")
+    table.add_row("Discord", "DISCORD_BOT_TOKEN + poll_channels", "HTTP channel poll", "✅ Ready")
     table.add_row("Slack", "SLACK_BOT_TOKEN", "Socket/Webhook", "🔜 Planned")
     table.add_row("WhatsApp", "WHATSAPP_API_TOKEN", "Cloud API", "🔜 Planned")
 

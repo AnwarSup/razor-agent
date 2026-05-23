@@ -64,9 +64,33 @@ class Identity:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Identity":
-        """Load identity from dict (YAML/JSON parsed)."""
+        """Load identity from dict (YAML/JSON parsed) with light type coercion."""
         known_fields = {f.name for f in cls.__dataclass_fields__.values()}
-        filtered = {k: v for k, v in data.items() if k in known_fields}
+        filtered: dict[str, Any] = {}
+        list_fields = {"traits", "rules", "support_topics"}
+        string_fields = {"name", "tagline", "version", "tone", "language", "formality"}
+
+        for key, value in data.items():
+            if key not in known_fields:
+                continue
+            if key in string_fields:
+                filtered[key] = str(value)
+            elif key in list_fields:
+                if isinstance(value, list):
+                    filtered[key] = [str(item) for item in value]
+                elif isinstance(value, str):
+                    filtered[key] = [value]
+            elif key == "max_response_tokens":
+                try:
+                    filtered[key] = int(value)
+                except (TypeError, ValueError):
+                    continue
+            elif key == "metadata":
+                if isinstance(value, dict):
+                    filtered[key] = value
+            else:
+                filtered[key] = value
+
         return cls(**filtered)
 
 

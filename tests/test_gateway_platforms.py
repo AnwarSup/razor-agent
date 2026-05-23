@@ -262,6 +262,12 @@ class TestTelegramPlatform:
         result = p.send_typing("123")
         assert result is True
 
+    def test_send_message_blocks_non_allowed_chat(self):
+        p = self._make_telegram()
+        p._client = MagicMock()
+        p._allowed_chats = {"allowed"}
+        assert p.send("blocked", PlatformResponse(text="hello")) is False
+
 
 class TestDiscordPlatform:
     def _make_discord(self):
@@ -314,3 +320,84 @@ class TestDiscordPlatform:
         p.connect()
         result = p.send("456", PlatformResponse(text="hello"))
         assert result is True
+
+    def test_send_message_blocks_non_allowed_channel(self):
+        p = self._make_discord()
+        p._client = MagicMock()
+        p._allowed_channels = {"allowed"}
+        assert p.send("blocked", PlatformResponse(text="hello")) is False
+
+    def test_poll_bootstraps_existing_messages_by_default(self):
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = [
+            {"id": "102", "channel_id": "456", "content": "new", "author": {"id": "u2", "username": "alice"}},
+            {"id": "101", "channel_id": "456", "content": "old", "author": {"id": "u1", "username": "bob"}},
+        ]
+        mock_client.get.return_value = mock_resp
+
+        from razor.gateway.platforms.discord import DiscordPlatform
+        p = DiscordPlatform({"bot_token": "test_token", "poll_channels": ["456"]})
+        p._client = mock_client
+        p._connected = True
+
+        assert p.poll(timeout=5.0) == []
+        assert p._last_message_ids["456"] == "102"
+
+    def test_poll_messages_from_configured_channels(self):
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        # Discord returns newest first.
+        mock_resp.json.return_value = [
+            {"id": "102", "channel_id": "456", "content": "new", "author": {"id": "u2", "username": "alice"}},
+            {"id": "101", "channel_id": "456", "content": "old", "author": {"id": "u1", "username": "bob"}},
+        ]
+        mock_client.get.return_value = mock_resp
+
+        from razor.gateway.platforms.discord import DiscordPlatform
+        p = DiscordPlatform({"bot_token": "test_token", "poll_channels": ["456"], "bootstrap_existing": False})
+        p._client = mock_client
+        p._connected = True
+
+        messages = p.poll(timeout=5.0)
+
+        assert [m.text for m in messages] == ["old", "new"]
+        assert messages[0].platform == "discord"
+        assert messages[0].chat_id == "456"
+        assert p._last_message_ids["456"] == "102"
+
+        mock_client.get.assert_called_once()
+        _, kwargs = mock_client.get.call_args
+        assert kwargs["params"]["limit"] == 20
+
+    def test_poll_uses_after_cursor_on_second_call(self):
+        mock_client = MagicMock()
+        first = MagicMock(status_code=200)
+        first.json.return_value = [
+            {"id": "101", "channel_id": "456", "content": "hello", "author": {"id": "u1", "username": "bob"}},
+        ]
+        second = MagicMock(status_code=200)
+        second.json.return_value = []
+        mock_client.get.side_effect = [first, second]
+
+        from razor.gateway.platforms.discord import DiscordPlatform
+        p = DiscordPlatform({"bot_token": "test_token", "poll_channels": ["456"], "bootstrap_existing": False})
+        p._client = mock_client
+        p._connected = True
+
+        assert len(p.poll()) == 1
+        assert p.poll() == []
+
+        _, kwargs = mock_client.get.call_args
+        assert kwargs["params"]["after"] == "101"
+
+    def test_parse_message_filters_bot_and_allowed_channels(self):
+        from razor.gateway.platforms.discord import DiscordPlatform
+        p = DiscordPlatform({"bot_token": "test_token", "allowed_channels": ["456"]})
+        assert p._parse_message({"id": "1", "channel_id": "456", "content": "bot", "author": {"bot": True}}) is None
+        assert p._parse_message({"id": "2", "channel_id": "999", "content": "wrong", "author": {"id": "u"}}) is None
+        ok = p._parse_message({"id": "3", "channel_id": "456", "content": "ok", "author": {"id": "u", "username": "a"}})
+        assert ok is not None
+        assert ok.text == "ok"
