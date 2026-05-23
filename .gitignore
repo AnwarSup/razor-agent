@@ -37,3 +37,4 @@ build/
 ~/.config/razor/providers.env
 ~/.config/razor/config.yaml
 providers.env  # but keep razor/templates/blank/providers.env tracked
+bench_results.json

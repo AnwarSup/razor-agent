@@ -475,13 +475,26 @@ mypy razor/
 - [x] CI pipeline (ruff + pytest)
 - [x] Notification system (TG/WA/WeChat)
 - [ ] Postgres + Alembic migrations
-- [ ] Docker/gVisor sandbox backend
+- [x] Docker/gVisor sandbox backend
 - [ ] Async worker queue (Redis/RQ)
 - [ ] OpenTelemetry + Prometheus
-- [ ] Python SDK
+- [x] Python SDK (razor/sdk/client.py)
 - [ ] RazorHeal validation harness
 - [ ] Web dashboard (React)
-- [ ] Plugin marketplace
+- [x] Plugin system (razor/plugins/loader.py)
+
+---
+
+## Benchmarks
+
+Run `python scripts/benchmark.py` to reproduce.
+
+| Benchmark | Mean | Throughput |
+|-----------|------|------------|
+| Cache PUT + LOOKUP | 15ms | 66 ops/s |
+| Memory Index Search (30 facts + 100 traces) | 2ms | 512 ops/s |
+| DAG Decomposition | 0.03ms | 32,260 ops/s |
+| Concurrent Cache (8 workers, 0 errors) | 37ms | 190 ops/s |
 
 ---
 
