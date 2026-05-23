@@ -62,7 +62,7 @@ Most AI agent frameworks burn tokens on every run. Razor doesn't.
 | Provider failover (RazorRoute) | No | No | **Auto-failover chain** |
 | Output security (RazorShield) | No | No | **Block dangerous outputs** |
 | Cost analytics (RazorInsight) | No | No | **Real-time dashboards** |
-| Multi-tenant SaaS | No | No | *Coming soon* |
+| Multi-tenant SaaS | No | No | **Auth + Quota + Rate Limiting** |
 | Execution audit trail | No | Partial | **Proof + Replay** |
 | Context compression | No | No | **RazorCut (pre-call)** |
 | Token reuse (delta) | No | No | **RazorDelta (cache diff)** |
@@ -470,17 +470,17 @@ mypy razor/
 - [x] RazorRoute provider failover chain
 - [x] RazorShield output security scanning
 - [x] RazorInsight cost analytics
-- [ ] Multi-tenant SaaS gateway (beta)
+- [x] Multi-tenant SaaS gateway (beta) — auth, quota, webhooks, rate limiting
 - [x] FastAPI dashboard
 - [x] CI pipeline (ruff + pytest)
 - [x] Notification system (TG/WA/WeChat)
-- [ ] Postgres + Alembic migrations
+- [x] Alembic migrations — dual-mode SQLite/Postgres
 - [x] Docker/gVisor sandbox backend
-- [ ] Async worker queue (Redis/RQ)
-- [ ] OpenTelemetry + Prometheus
+- [x] Async worker queue (in-memory + Redis)
+- [x] OpenTelemetry + Prometheus — /metrics, OTLP exporter
 - [x] Python SDK (razor/sdk/client.py)
-- [ ] RazorHeal validation harness
-- [ ] Web dashboard (React)
+- [x] RazorHeal validation harness — 8 checks, API endpoint
+- [x] Web dashboard — HTML SPA, 7 tabs
 - [x] Plugin system (razor/plugins/loader.py)
 
 ---

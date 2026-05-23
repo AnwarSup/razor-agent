@@ -7,107 +7,320 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     .glass { backdrop-filter: blur(16px); background: rgba(15, 23, 42, .72); }
+    .glass:hover { background: rgba(15, 23, 42, .85); }
+    .status-ok { color: #34d399; }
+    .status-warn { color: #fbbf24; }
+    .status-err { color: #f87171; }
+    .metric-card { transition: transform 0.15s; }
+    .metric-card:hover { transform: translateY(-2px); }
+    .tab-btn { border-bottom: 2px solid transparent; transition: all 0.2s; }
+    .tab-btn:hover { color: #22d3ee; }
+    .tab-btn.active { color: #22d3ee; border-bottom-color: #22d3ee; }
+    .spinner { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    pre.json { max-height: 400px; overflow-y: auto; }
+    .table-row:hover { background: rgba(34, 211, 238, 0.05); }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
   <div class="max-w-7xl mx-auto px-6 py-8 space-y-6">
+
+    <!-- Header -->
     <header class="flex items-center justify-between">
       <div>
-        <h1 class="text-3xl font-bold">Razor Control Plane</h1>
-        <p class="text-slate-400">Enterprise ops dashboard</p>
+        <h1 class="text-3xl font-bold bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text text-transparent">Razor Agent</h1>
+        <p class="text-slate-400 text-sm">Provider-agnostic autonomous execution runtime</p>
       </div>
       <div class="flex gap-3 items-center">
-        <input id="baseUrl" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-72" placeholder="API base URL" />
-        <input id="token" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-72" placeholder="Bearer token" />
-        <button id="saveCfg" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold px-4 py-2 rounded">Save</button>
+        <span id="healthDot" class="w-3 h-3 rounded-full bg-yellow-500" title="Checking..."></span>
+        <input id="baseUrl" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-64" placeholder="API base URL" />
+        <input id="token" type="password" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm w-48" placeholder="Bearer token" />
+        <button id="saveCfg" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-2 rounded text-sm">Connect</button>
       </div>
     </header>
 
-    <section class="grid md:grid-cols-3 gap-4">
-      <div class="glass rounded-xl p-4">
-        <h2 class="font-semibold mb-3">Bench</h2>
-        <pre id="bench" class="text-xs whitespace-pre-wrap text-cyan-200">Loading...</pre>
+    <!-- Metric Cards -->
+    <section class="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div class="glass rounded-xl p-4 metric-card">
+        <div class="text-slate-400 text-xs uppercase tracking-wide">Tasks Total</div>
+        <div id="mTasks" class="text-2xl font-bold mt-1">—</div>
       </div>
-      <div class="glass rounded-xl p-4 md:col-span-2">
-        <h2 class="font-semibold mb-3">Runs</h2>
-        <div id="runs" class="space-y-3 text-sm">Loading...</div>
+      <div class="glass rounded-xl p-4 metric-card">
+        <div class="text-slate-400 text-xs uppercase tracking-wide">Cost (USD)</div>
+        <div id="mCost" class="text-2xl font-bold mt-1 text-amber-400">—</div>
+      </div>
+      <div class="glass rounded-xl p-4 metric-card">
+        <div class="text-slate-400 text-xs uppercase tracking-wide">Saved (USD)</div>
+        <div id="mSaved" class="text-2xl font-bold mt-1 text-emerald-400">—</div>
+      </div>
+      <div class="glass rounded-xl p-4 metric-card">
+        <div class="text-slate-400 text-xs uppercase tracking-wide">Tokens In</div>
+        <div id="mTokensIn" class="text-2xl font-bold mt-1">—</div>
+      </div>
+      <div class="glass rounded-xl p-4 metric-card">
+        <div class="text-slate-400 text-xs uppercase tracking-wide">Cache Hit Rate</div>
+        <div id="mCache" class="text-2xl font-bold mt-1 text-cyan-400">—</div>
       </div>
     </section>
 
-    <section class="grid md:grid-cols-2 gap-4">
+    <!-- Tabs -->
+    <nav class="flex gap-6 border-b border-slate-800 pb-1">
+      <button class="tab-btn active" data-tab="runs">Runs</button>
+      <button class="tab-btn" data-tab="skills">Skills</button>
+      <button class="tab-btn" data-tab="bench">Bench</button>
+      <button class="tab-btn" data-tab="tenants">Tenants</button>
+      <button class="tab-btn" data-tab="proof">Proof</button>
+      <button class="tab-btn" data-tab="heal">Heal</button>
+      <button class="tab-btn" data-tab="metrics">Metrics</button>
+    </nav>
+
+    <!-- Tab: Runs -->
+    <section id="tab-runs" class="tab-content">
       <div class="glass rounded-xl p-4">
-        <h2 class="font-semibold mb-3">Proof</h2>
-        <div class="flex gap-2 mb-3">
-          <input id="traceId" class="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm" placeholder="trace_id" />
-          <button id="loadProof" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-4 py-2 rounded">Load</button>
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="font-semibold">Recent Runs</h2>
+          <button onclick="refreshRuns()" class="text-cyan-400 hover:text-cyan-300 text-sm">↻ Refresh</button>
         </div>
-        <pre id="proof" class="text-xs whitespace-pre-wrap text-emerald-200">No proof loaded.</pre>
-      </div>
-      <div class="glass rounded-xl p-4">
-        <h2 class="font-semibold mb-3">Guard</h2>
-        <div class="flex gap-2 mb-2">
-          <input id="taskId" class="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm" placeholder="task_id" />
-          <button id="approve" class="bg-lime-500 hover:bg-lime-400 text-slate-950 font-semibold px-4 py-2 rounded">Approve</button>
-          <button id="deny" class="bg-rose-500 hover:bg-rose-400 text-slate-950 font-semibold px-4 py-2 rounded">Deny</button>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead><tr class="text-left text-slate-400 border-b border-slate-800">
+              <th class="py-2 px-3">Task ID</th><th class="py-2 px-3">Status</th><th class="py-2 px-3">Provider</th><th class="py-2 px-3">Tokens</th><th class="py-2 px-3">Cost</th><th class="py-2 px-3">Latency</th>
+            </tr></thead>
+            <tbody id="runsBody"></tbody>
+          </table>
         </div>
-        <pre id="guard" class="text-xs whitespace-pre-wrap text-rose-200">Idle.</pre>
       </div>
     </section>
+
+    <!-- Tab: Skills -->
+    <section id="tab-skills" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-4">Skill Gallery</h2>
+        <div id="skillsContent" class="text-sm">Loading...</div>
+      </div>
+    </section>
+
+    <!-- Tab: Bench -->
+    <section id="tab-bench" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-4">Provider Benchmarks</h2>
+        <pre id="benchContent" class="text-xs text-cyan-200 json">Loading...</pre>
+      </div>
+    </section>
+
+    <!-- Tab: Tenants -->
+    <section id="tab-tenants" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-4">Tenant Management</h2>
+        <div id="tenantsContent" class="text-sm text-slate-400">Tenant list requires admin token.</div>
+      </div>
+    </section>
+
+    <!-- Tab: Proof -->
+    <section id="tab-proof" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-4">Proof Bundle</h2>
+        <div class="flex gap-2 mb-4">
+          <input id="traceId" class="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm" placeholder="Enter trace_id" />
+          <button onclick="loadProof()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded text-sm">Load</button>
+          <button onclick="loadTimeline()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2 rounded text-sm">Timeline</button>
+        </div>
+        <pre id="proofContent" class="text-xs text-emerald-200 json">No proof loaded.</pre>
+      </div>
+    </section>
+
+    <!-- Tab: Heal -->
+    <section id="tab-heal" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="font-semibold">Health Check</h2>
+          <button onclick="runHeal()" class="bg-rose-600 hover:bg-rose-500 text-white font-semibold px-4 py-2 rounded text-sm">Run Checks</button>
+        </div>
+        <div id="healContent" class="text-sm text-slate-400">Click "Run Checks" to diagnose.</div>
+      </div>
+    </section>
+
+    <!-- Tab: Metrics -->
+    <section id="tab-metrics" class="tab-content hidden">
+      <div class="glass rounded-xl p-4">
+        <h2 class="font-semibold mb-4">Prometheus Metrics</h2>
+        <pre id="metricsContent" class="text-xs text-amber-200 json">Loading...</pre>
+      </div>
+    </section>
+
   </div>
 
   <script>
-    const cfg = JSON.parse(localStorage.getItem('razor-dashboard') || '{}');
-    baseUrl.value = cfg.baseUrl || window.location.origin;
-    token.value = cfg.token || '';
+    // ─── Config ─────────────────────────────────────────
+    const cfg = JSON.parse(localStorage.getItem('razor-dash') || '{}');
+    document.getElementById('baseUrl').value = cfg.baseUrl || window.location.origin;
+    document.getElementById('token').value = cfg.token || '';
 
     function headers() {
       const h = {'Content-Type': 'application/json'};
-      if (token.value) h['Authorization'] = `Bearer ${token.value}`;
+      const t = document.getElementById('token').value;
+      if (t) h['Authorization'] = `Bearer ${t}`;
       return h;
     }
+    function base() { return document.getElementById('baseUrl').value || window.location.origin; }
 
     async function jget(path) {
-      const r = await fetch(`${baseUrl.value}${path}`, {headers: headers()});
-      if (!r.ok) throw new Error(await r.text());
-      return r.json();
-    }
-    async function jpost(path) {
-      const r = await fetch(`${baseUrl.value}${path}`, {method:'POST', headers: headers()});
-      if (!r.ok) throw new Error(await r.text());
+      const r = await fetch(`${base()}${path}`, {headers: headers()});
+      if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
       return r.json();
     }
 
-    saveCfg.onclick = () => {
-      localStorage.setItem('razor-dashboard', JSON.stringify({baseUrl: baseUrl.value, token: token.value}));
-      alert('Saved');
+    // ─── Save Config ────────────────────────────────────
+    document.getElementById('saveCfg').onclick = () => {
+      localStorage.setItem('razor-dash', JSON.stringify({
+        baseUrl: document.getElementById('baseUrl').value,
+        token: document.getElementById('token').value
+      }));
       refreshAll();
     };
 
-    loadProof.onclick = async () => {
-      try { proof.textContent = JSON.stringify(await jget(`/control/proof/${traceId.value}`), null, 2); }
-      catch (e) { proof.textContent = e.message; }
-    };
-    approve.onclick = async () => {
-      try { guard.textContent = JSON.stringify(await jpost(`/guard/approve/${taskId.value}`), null, 2); }
-      catch (e) { guard.textContent = e.message; }
-    };
-    deny.onclick = async () => {
-      try { guard.textContent = JSON.stringify(await jpost(`/guard/deny/${taskId.value}`), null, 2); }
-      catch (e) { guard.textContent = e.message; }
-    };
+    // ─── Tabs ───────────────────────────────────────────
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+      };
+    });
 
-    async function refreshAll() {
-      try {
-        const b = await jget('/control/bench');
-        bench.textContent = JSON.stringify(b, null, 2);
-      } catch (e) { bench.textContent = e.message; }
+    // ─── Runs ───────────────────────────────────────────
+    async function refreshRuns() {
       try {
         const r = await jget('/control/runs');
-        runs.innerHTML = r.items.map(x => `<div class="border border-slate-800 rounded p-3"><div class="font-semibold">${x.task_id}</div><div class="text-slate-400 text-xs">${x.result_status} • ${x.created_at || ''}</div></div>`).join('');
-      } catch (e) { runs.textContent = e.message; }
+        const items = r.items || r || [];
+        document.getElementById('runsBody').innerHTML = items.slice(0, 20).map(x => `
+          <tr class="table-row border-b border-slate-800/50 cursor-pointer" onclick="document.getElementById('traceId').value='${x.trace_id||''}';">
+            <td class="py-2 px-3 font-mono text-xs">${(x.task_id||'').slice(0,12)}</td>
+            <td class="py-2 px-3"><span class="${x.result_status==='completed'?'status-ok':x.result_status==='failed'?'status-err':'status-warn'}">${x.result_status||'—'}</span></td>
+            <td class="py-2 px-3 text-slate-400">${x.provider_used||'—'}</td>
+            <td class="py-2 px-3">${(x.token_input||0)+(x.token_output||0)}</td>
+            <td class="py-2 px-3 text-amber-400">$${(x.cost_usd||0).toFixed(4)}</td>
+            <td class="py-2 px-3">${x.latency_ms?x.latency_ms+'ms':'—'}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="6" class="py-4 text-center text-slate-500">No runs yet</td></tr>';
+      } catch(e) { document.getElementById('runsBody').innerHTML = `<tr><td colspan="6" class="text-red-400 p-3">${e.message}</td></tr>`; }
+    }
+
+    // ─── Skills ─────────────────────────────────────────
+    async function refreshSkills() {
+      try {
+        const r = await jget('/control/skills');
+        const groups = r.skills || r || {};
+        let html = '';
+        for (const [status, skills] of Object.entries(groups)) {
+          html += `<h3 class="font-semibold mt-4 mb-2 capitalize text-cyan-400">${status} (${skills.length})</h3>`;
+          html += '<div class="grid gap-2">';
+          skills.forEach(s => {
+            html += `<div class="flex justify-between items-center bg-slate-900/50 rounded p-3">
+              <div><span class="font-mono text-xs">${s.skill_id||s.id||'—'}</span><span class="text-slate-400 ml-3">${s.name||s.description||''}</span></div>
+              <span class="text-xs text-slate-500">v${s.version||1} • ${s.total_uses||0} uses</span>
+            </div>`;
+          });
+          html += '</div>';
+        }
+        document.getElementById('skillsContent').innerHTML = html || '<div class="text-slate-500">No skills registered</div>';
+      } catch(e) { document.getElementById('skillsContent').innerHTML = `<div class="text-red-400">${e.message}</div>`; }
+    }
+
+    // ─── Bench ──────────────────────────────────────────
+    async function refreshBench() {
+      try { document.getElementById('benchContent').textContent = JSON.stringify(await jget('/control/bench'), null, 2); }
+      catch(e) { document.getElementById('benchContent').textContent = e.message; }
+    }
+
+    // ─── Proof & Timeline ───────────────────────────────
+    async function loadProof() {
+      const tid = document.getElementById('traceId').value;
+      if (!tid) return;
+      try { document.getElementById('proofContent').textContent = JSON.stringify(await jget(`/control/proof/${tid}`), null, 2); }
+      catch(e) { document.getElementById('proofContent').textContent = e.message; }
+    }
+    async function loadTimeline() {
+      const tid = document.getElementById('traceId').value;
+      if (!tid) return;
+      try { document.getElementById('proofContent').textContent = JSON.stringify(await jget(`/control/runs/${tid}/timeline`), null, 2); }
+      catch(e) { document.getElementById('proofContent').textContent = e.message; }
+    }
+
+    // ─── Heal ───────────────────────────────────────────
+    async function runHeal() {
+      const el = document.getElementById('healContent');
+      el.innerHTML = '<span class="text-cyan-400">Running health checks...</span>';
+      try {
+        const r = await jget('/health');
+        const checks = [
+          {name: 'API Health', passed: r.status === 'ok', msg: r.status},
+        ];
+        try { await jget('/control/bench'); checks.push({name: 'Bench API', passed: true, msg: 'OK'}); }
+        catch(e) { checks.push({name: 'Bench API', passed: false, msg: e.message}); }
+        try { await jget('/control/runs'); checks.push({name: 'Runs API', passed: true, msg: 'OK'}); }
+        catch(e) { checks.push({name: 'Runs API', passed: false, msg: e.message}); }
+        try { await jget('/control/skills'); checks.push({name: 'Skills API', passed: true, msg: 'OK'}); }
+        catch(e) { checks.push({name: 'Skills API', passed: false, msg: e.message}); }
+        try { await jget('/metrics'); checks.push({name: 'Metrics Endpoint', passed: true, msg: 'OK'}); }
+        catch(e) { checks.push({name: 'Metrics Endpoint', passed: false, msg: e.message}); }
+
+        el.innerHTML = checks.map(c => `
+          <div class="flex items-center gap-3 py-2 border-b border-slate-800/50">
+            <span class="${c.passed?'status-ok':'status-err'}">${c.passed?'✓':'✗'}</span>
+            <span class="font-medium">${c.name}</span>
+            <span class="text-slate-500 text-xs ml-auto">${c.msg}</span>
+          </div>
+        `).join('');
+      } catch(e) { el.innerHTML = `<div class="text-red-400">${e.message}</div>`; }
+    }
+
+    // ─── Metrics ────────────────────────────────────────
+    async function refreshMetrics() {
+      try {
+        const r = await fetch(`${base()}/metrics`, {headers: headers()});
+        document.getElementById('metricsContent').textContent = await r.text();
+      } catch(e) { document.getElementById('metricsContent').textContent = e.message; }
+    }
+
+    // ─── Health Dot ─────────────────────────────────────
+    async function checkHealth() {
+      try {
+        await jget('/health');
+        document.getElementById('healthDot').className = 'w-3 h-3 rounded-full bg-emerald-500';
+        document.getElementById('healthDot').title = 'Connected';
+      } catch {
+        document.getElementById('healthDot').className = 'w-3 h-3 rounded-full bg-red-500';
+        document.getElementById('healthDot').title = 'Disconnected';
+      }
+    }
+
+    // ─── Telemetry Metrics Update ───────────────────────
+    async function updateMetricCards() {
+      try {
+        const r = await jget('/control/insight');
+        const d = r || {};
+        document.getElementById('mTasks').textContent = d.tasks_total || '0';
+        document.getElementById('mCost').textContent = '$' + (d.cost_usd_total || 0).toFixed(4);
+        document.getElementById('mSaved').textContent = '$' + (d.cost_saved_usd_total || 0).toFixed(4);
+        document.getElementById('mTokensIn').textContent = (d.tokens_input_total || 0).toLocaleString();
+        const cache = d.cache || {};
+        document.getElementById('mCache').textContent = cache.hit_rate ? (cache.hit_rate * 100).toFixed(0) + '%' : '—';
+      } catch { /* silent */ }
+    }
+
+    // ─── Refresh All ────────────────────────────────────
+    async function refreshAll() {
+      checkHealth();
+      updateMetricCards();
+      refreshRuns();
+      refreshSkills();
+      refreshBench();
+      refreshMetrics();
     }
     refreshAll();
-    setInterval(refreshAll, 10000);
+    setInterval(refreshAll, 15000);
   </script>
 </body>
 </html>

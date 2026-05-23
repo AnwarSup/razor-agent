@@ -7,9 +7,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from razor.api.routes import control, guard, tenant, billing, gateway
+from razor.api.routes import control, guard, tenant, billing, gateway, metrics, heal
 
-app = FastAPI(title="Razor Agent Control Plane", version="0.2.0")
+app = FastAPI(title="Razor Agent Control Plane", version="0.3.0")
 app.mount("/ui", StaticFiles(directory="razor/api/static", html=True), name="static")
 
 # CORS: read allowed origins from env, default to localhost only
@@ -29,11 +29,13 @@ app.include_router(guard.router)
 app.include_router(tenant.router)
 app.include_router(billing.router)
 app.include_router(gateway.router)
+app.include_router(metrics.router)
+app.include_router(heal.router)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "version": "0.3.0"}
 
 
 def create_app() -> FastAPI:
@@ -42,4 +44,5 @@ def create_app() -> FastAPI:
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("razor.api.server:app", host="0.0.0.0", port=8787, reload=False)
