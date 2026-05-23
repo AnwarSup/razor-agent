@@ -10,6 +10,10 @@ client = TestClient(app)
 
 
 def auth_headers():
+    import os
+    token = os.environ.get("RAZOR_API_TOKEN", "")
+    if token:
+        return {"Authorization": f"Bearer {token}"}
     return {}
 
 

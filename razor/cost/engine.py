@@ -44,6 +44,7 @@ class RazorCutEngine:
         budget = self.budgeter.budget(mode, provider=provider, task_profile=task_profile)
         cost_per_1k = float(getattr(provider, "cost_per_1k_tokens_usd", 0.0) or 0.0)
 
+        cache_key_stable = self.cache.key(task, raw_context)
         cache_hit = self.cache.get(task, raw_context)
         if cache_hit:
             raw_context = f"[RAZORCUT_CACHE_HIT:{cache_hit.key}]\n{cache_hit.summary}"
@@ -73,7 +74,7 @@ class RazorCutEngine:
             budget=budget,
             escalation=decision,
             savings=savings,
-            cache_key=cache_key,
+            cache_key=cache_key_stable,
             cache_hit=cache_hit is not None,
         )
 

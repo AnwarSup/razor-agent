@@ -149,10 +149,14 @@ class TestRequireToken:
     def test_no_env_token_allows_all(self):
         """When RAZOR_API_TOKEN is unset, every request is allowed."""
         from razor.api.auth import require_token
-        os.environ.pop("RAZOR_API_TOKEN", None)
-        # Should return None (allow) even with no auth header
-        result = require_token(authorization=None)
-        assert result is None
+        saved = os.environ.pop("RAZOR_API_TOKEN", None)
+        try:
+            # Should return None (allow) even with no auth header
+            result = require_token(authorization=None)
+            assert result is None
+        finally:
+            if saved is not None:
+                os.environ["RAZOR_API_TOKEN"] = saved
 
     @patch.dict(os.environ, {"RAZOR_API_TOKEN": "test_secret_123"})
     def test_missing_header_raises_401(self):
@@ -469,8 +473,10 @@ def app_context():
 
 
 @pytest.fixture()
-def client(app_context):
+def client(app_context, monkeypatch):
     from starlette.testclient import TestClient
+    # These tests assume auth is disabled (no RAZOR_API_TOKEN set).
+    monkeypatch.delenv("RAZOR_API_TOKEN", raising=False)
     return TestClient(app_context[0])
 
 
