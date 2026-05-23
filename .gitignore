@@ -34,7 +34,7 @@ build/
 .vscode/
 
 # user config — ignore actual provider files, keep template
-~/.config/razor/providers.env
-~/.config/razor/config.yaml
-providers.env  # but keep razor/templates/blank/providers.env tracked
+.config/razor/providers.env
+.config/razor/config.yaml
+providers.env
 bench_results.json
