@@ -943,5 +943,264 @@ def watch(ctx):
         console.print("[yellow]File watcher stopped.[/yellow]")
 
 
+# ── Persona Commands ──
+
+@main.group()
+def persona():
+    """Manage Razor agent persona (identity, tone, rules)."""
+    pass
+
+
+@persona.command("show")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
+@click.pass_context
+def persona_show(ctx, fmt):
+    """Show current persona configuration."""
+    from razor.persona import load_persona, default_identity
+    import json as _json
+
+    # Try loading from config dir, fall back to default
+    config_dir = Path.home() / ".razor"
+    identity = load_persona(config_dir) if config_dir.exists() else default_identity()
+
+    if fmt == "json":
+        console.print(_json.dumps(identity.describe(), indent=2))
+        return
+
+    console.print(Panel(
+        f"[bold]{identity.name}[/bold] — {identity.tagline}\n\n"
+        f"[bold]Version:[/bold] {identity.version}\n"
+        f"[bold]Tone:[/bold] {identity.tone} | [bold]Language:[/bold] {identity.language} | [bold]Formality:[/bold] {identity.formality}\n"
+        f"[bold]Traits:[/bold] {', '.join(identity.traits)}\n\n"
+        f"[bold]Rules:[/bold]\n" + "\n".join(f"  • {r}" for r in identity.rules) + "\n\n"
+        f"[bold]Expertise:[/bold] {', '.join(identity.support_topics)}",
+        title="Razor Persona",
+        border_style="cyan",
+    ))
+
+
+@persona.command("init")
+@click.option("--name", prompt="Agent name", default="Razor", help="Agent name")
+@click.option("--tone", prompt="Tone", default="direct",
+              type=click.Choice(["direct", "friendly", "professional", "casual", "technical"]),
+              help="Communication tone")
+@click.option("--language", prompt="Language", default="en", help="Primary language code")
+@click.option("--dir", "output_dir", type=click.Path(), default=None, help="Output directory")
+@click.pass_context
+def persona_init(ctx, name, tone, language, output_dir):
+    """Initialize a custom persona configuration."""
+    from razor.persona import Identity, save_persona, default_identity
+
+    base = default_identity()
+    custom = Identity(
+        name=name,
+        tagline=base.tagline,
+        version=base.version,
+        tone=tone,
+        language=language,
+        formality=base.formality,
+        traits=base.traits,
+        rules=base.rules,
+        support_topics=base.support_topics,
+    )
+
+    out = Path(output_dir) if output_dir else Path.home() / ".razor"
+    out.mkdir(parents=True, exist_ok=True)
+    saved = save_persona(custom, out)
+    console.print(f"[green]Persona saved to {saved}[/green]")
+    console.print(f"Name: [bold]{name}[/bold] | Tone: {tone} | Language: {language}")
+
+
+@persona.command("set")
+@click.argument("key")
+@click.argument("value")
+@click.pass_context
+def persona_set(ctx, key, value):
+    """Set a persona field (name, tone, language, formality)."""
+    from razor.persona import load_persona, save_persona, default_identity
+    import json as _json
+
+    config_dir = Path.home() / ".razor"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    persona_file = config_dir / "persona.json"
+
+    identity = load_persona(config_dir) if persona_file.exists() else default_identity()
+
+    if not hasattr(identity, key):
+        console.print(f"[red]Unknown field: {key}[/red]")
+        console.print(f"Available: name, tagline, tone, language, formality")
+        return
+
+    # Type coercion
+    current = getattr(identity, key)
+    if isinstance(current, list):
+        value = [v.strip() for v in value.split(",")]
+
+    setattr(identity, key, value)
+    save_persona(identity, config_dir)
+    console.print(f"[green]Set {key} = {value}[/green]")
+    console.print(f"[yellow]Restart gateway to apply changes.[/yellow]")
+
+
+# ── Gateway Commands ──
+
+@main.group()
+def gateway():
+    """Manage messaging gateway (Telegram, Discord, etc.)."""
+    pass
+
+
+@gateway.command("status")
+@click.pass_context
+def gateway_status(ctx):
+    """Show gateway status and connected platforms."""
+    from razor.gateway import ConversationManager
+
+    console.print(Panel(
+        "[bold]Gateway Status[/bold]\n\n"
+        "No gateway running. Use [bold]razor gateway run[/bold] to start.\n\n"
+        "Supported platforms:\n"
+        "  • [cyan]telegram[/cyan] — Telegram Bot API (polling)\n"
+        "  • [cyan]discord[/cyan] — Discord Bot API (HTTP)\n\n"
+        "Config: Set platform tokens in environment or ~/.razor/gateway.yaml",
+        title="Gateway",
+        border_style="blue",
+    ))
+
+
+@gateway.command("run")
+@click.option("--platform", "-p", type=click.Choice(["telegram", "discord", "all"]), default="all",
+              help="Platform to start")
+@click.option("--config", "config_path", type=click.Path(exists=True), default=None,
+              help="Gateway config file (YAML/JSON)")
+@click.pass_context
+def gateway_run(ctx, platform, config_path):
+    """Start the messaging gateway."""
+    import os
+    from razor.gateway.runner import GatewayRunner
+    from razor.gateway.conversation import ConversationManager
+    from razor.persona import load_persona, default_identity
+
+    # Load persona
+    config_dir = Path.home() / ".razor"
+    identity = load_persona(config_dir) if config_dir.exists() else default_identity()
+
+    # Load gateway config
+    gateway_config = _load_gateway_config(config_path)
+
+    # Create runner
+    runner = GatewayRunner(
+        engine=ctx.obj.get("engine"),
+        identity=identity,
+        conversation_manager=ConversationManager(),
+    )
+
+    # Register platforms
+    platforms_added = 0
+
+    if platform in ("telegram", "all"):
+        token = gateway_config.get("telegram", {}).get("bot_token") or os.environ.get("TELEGRAM_BOT_TOKEN")
+        if token:
+            from razor.gateway.platforms.telegram import TelegramPlatform
+            tg_config = gateway_config.get("telegram", {})
+            tg_config["bot_token"] = token
+            runner.register_platform(TelegramPlatform(tg_config))
+            platforms_added += 1
+            console.print(f"[green]Telegram: configured[/green]")
+        else:
+            console.print("[yellow]Telegram: no bot_token (set TELEGRAM_BOT_TOKEN or gateway.yaml)[/yellow]")
+
+    if platform in ("discord", "all"):
+        token = gateway_config.get("discord", {}).get("bot_token") or os.environ.get("DISCORD_BOT_TOKEN")
+        if token:
+            from razor.gateway.platforms.discord import DiscordPlatform
+            dc_config = gateway_config.get("discord", {})
+            dc_config["bot_token"] = token
+            runner.register_platform(DiscordPlatform(dc_config))
+            platforms_added += 1
+            console.print(f"[green]Discord: configured[/green]")
+        else:
+            console.print("[yellow]Discord: no bot_token (set DISCORD_BOT_TOKEN or gateway.yaml)[/yellow]")
+
+    if platforms_added == 0:
+        console.print("[red]No platforms configured. Set tokens in env or gateway.yaml[/red]")
+        console.print("\n[dim]Example:\n  export TELEGRAM_BOT_TOKEN=your_token\n  razor gateway run -p telegram[/dim]")
+        return
+
+    # Wire executor to engine if available
+    engine_obj = ctx.obj.get("engine")
+    if engine_obj:
+        def _execute(user_input: str, system_prompt: str, context: dict) -> str:
+            envelope = TaskEnvelope(
+                task=user_input,
+                context={"system_prompt": system_prompt, "gateway_context": context},
+                mode="hybrid",
+            )
+            result = engine_obj.run(envelope)
+            return result.summary or str(result)
+        runner.set_executor(_execute)
+        console.print("[green]Engine wired — full execution pipeline active[/green]")
+    else:
+        console.print("[yellow]No engine — running in echo mode[/yellow]")
+
+    console.print(f"\n[bold cyan]Starting gateway with {identity.name} persona...[/bold cyan]")
+    console.print("[dim]Press Ctrl+C to stop[/dim]\n")
+
+    try:
+        runner.start(blocking=True)
+    except KeyboardInterrupt:
+        runner.stop()
+        console.print("\n[yellow]Gateway stopped.[/yellow]")
+
+
+@gateway.command("platforms")
+def gateway_platforms():
+    """List supported messaging platforms."""
+    table = Table(title="Supported Platforms")
+    table.add_column("Platform", style="cyan")
+    table.add_column("Auth", style="green")
+    table.add_column("Mode", style="yellow")
+    table.add_column("Status", style="white")
+
+    table.add_row("Telegram", "TELEGRAM_BOT_TOKEN", "Polling", "✅ Ready")
+    table.add_row("Discord", "DISCORD_BOT_TOKEN", "HTTP Poll", "✅ Ready")
+    table.add_row("Slack", "SLACK_BOT_TOKEN", "Socket/Webhook", "🔜 Planned")
+    table.add_row("WhatsApp", "WHATSAPP_API_TOKEN", "Cloud API", "🔜 Planned")
+
+    console.print(table)
+
+
+def _load_gateway_config(path: str | None) -> dict:
+    """Load gateway configuration from YAML/JSON file."""
+    import json as _json
+
+    if path:
+        p = Path(path)
+    else:
+        # Try default locations
+        for name in ("gateway.yaml", "gateway.yml", "gateway.json"):
+            p = Path.home() / ".razor" / name
+            if p.exists():
+                break
+        else:
+            return {}
+
+    if not p.exists():
+        return {}
+
+    try:
+        text = p.read_text(encoding="utf-8")
+        if p.suffix in (".yaml", ".yml"):
+            try:
+                import yaml
+                return yaml.safe_load(text) or {}
+            except ImportError:
+                return {}
+        else:
+            return _json.loads(text)
+    except Exception:
+        return {}
+
+
 if __name__ == "__main__":
     main()
