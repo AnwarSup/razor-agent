@@ -122,8 +122,8 @@ class AnthropicProvider(BaseProvider):
         return {
             "choices": [{"message": {"content": content}}],
             "usage": {
-                "input_tokens": usage.input_tokens,
-                "output_tokens": usage.output_tokens,
+                "input_tokens": getattr(usage, "input_tokens", 0) if usage else 0,
+                "output_tokens": getattr(usage, "output_tokens", 0) if usage else 0,
             },
             "model": response.model,
             "latency_ms": latency,
