@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from razor.tokens import count_tokens
+
 
 @dataclass
 class CompressionResult:
@@ -80,7 +82,7 @@ class ContextCompressor:
     def estimate_tokens(self, text: str) -> int:
         if not text:
             return 0
-        return max(1, len(text) // 4)
+        return max(1, count_tokens(text))
 
     def _dedupe_lines(self, lines: list[str]) -> list[str]:
         seen: set[str] = set()

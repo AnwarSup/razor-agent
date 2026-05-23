@@ -134,28 +134,165 @@ class ExecutionPlanner:
         return skill.get("stability_score", 0.0)
 
     def _score_complexity(self, envelope: TaskEnvelope) -> float:
-        """Score task complexity (0-1)."""
+        """Score task complexity (0-1) using structural analysis."""
+        import re
+
         text = envelope.user_input
-        score = 0.0
-        score += min(len(text.split()) / 100, 0.25)  # length
         text_l = text.lower()
-        keyword_hits = sum(1 for w in ["analyze", "debug", "refactor", "design", "distributed", "consensus", "architecture", "system", "algorithm"] if w in text_l)
-        score += min(0.5, 0.15 * keyword_hits)
-        score += 0.15 if "?" in text else 0
-        score += 0.2 if envelope.attachments else 0
-        score += 0.2 if envelope.context_refs else 0
+        score = 0.0
+
+        # --- Length-weighted scoring ---
+        words = text.split()
+        score += min(len(words) / 100, 0.15)
+
+        # Distinct concept density: unique meaningful words
+        meaningful = [w for w in words if len(w) > 3]
+        unique_ratio = len(set(w.lower() for w in meaningful)) / max(len(meaningful), 1)
+        score += unique_ratio * 0.1
+
+        # --- Multi-step detection ---
+        # Numbered lists: 1. 2. 3. or 1) 2) 3)
+        numbered_steps = len(re.findall(r'(?:^|\n)\s*\d+[\.\)]\s', text))
+        if numbered_steps >= 3:
+            score += 0.2
+        elif numbered_steps >= 2:
+            score += 0.1
+
+        # Bullet points: - or * at line start
+        bullet_steps = len(re.findall(r'(?:^|\n)\s*[\-\*]\s', text))
+        if bullet_steps >= 3:
+            score += 0.15
+        elif bullet_steps >= 1:
+            score += 0.08
+
+        # Sequence markers
+        seq_markers = sum(1 for w in ["then", "after that", "first", "next", "finally", "afterwards", "subsequently", "meanwhile"] if w in text_l)
+        score += min(0.15, 0.05 * seq_markers)
+
+        # --- Structural markers ---
+        # Code blocks
+        if "```" in text or re.search(r'(?:^|\n)    \S', text):
+            score += 0.12
+
+        # URLs
+        url_count = len(re.findall(r'https?://\S+', text))
+        if url_count > 0:
+            score += min(0.1, 0.04 * url_count)
+
+        # File paths
+        file_path_count = len(re.findall(r'(?:/[\w\.\-]+){2,}|[\w\.\-]+\.(?:py|js|ts|yaml|yml|json|toml|cfg|conf|md|txt|rs|go|java|cpp|c|h)', text))
+        if file_path_count > 0:
+            score += min(0.1, 0.04 * file_path_count)
+
+        # Addresses / config blocks (key=value patterns)
+        config_patterns = len(re.findall(r'\w+=\S+', text))
+        if config_patterns >= 3:
+            score += 0.08
+
+        # --- Request type classification ---
+        # Questions suggest open-ended analysis (higher complexity)
+        question_count = text.count("?")
+        if question_count >= 2:
+            score += 0.15
+        elif question_count == 1:
+            # Single question: check if it's an open-ended question
+            if any(w in text_l for w in ["why", "how", "what", "explain", "compare", "analyze", "evaluate"]):
+                score += 0.12
+            else:
+                score += 0.05
+
+        # Analysis/exploration requests
+        if any(w in text_l for w in ["analyze", "debug", "refactor", "design", "investigate", "evaluate", "compare", "review", "audit", "assess"]):
+            score += 0.1
+
+        # --- Domain complexity ---
+        # Distributed systems
+        dist_hits = sum(1 for w in ["distributed", "consensus", "raft", "paxos", "replication", "partition", "cap theorem", "microservice", "eventual consistency", "sharding"] if w in text_l)
+        score += min(0.12, 0.06 * dist_hits)
+
+        # ML / AI
+        ml_hits = sum(1 for w in ["neural", "training", "model", "gradient", "backpropagation", "embedding", "transformer", "reinforcement", "inference", "fine-tune", "machine learning", "deep learning"] if w in text_l)
+        score += min(0.1, 0.05 * ml_hits)
+
+        # Security
+        sec_hits = sum(1 for w in ["security", "vulnerability", "exploit", "authentication", "authorization", "encryption", "certificate", "oauth", "jwt", "injection", "xss", "csrf"] if w in text_l)
+        score += min(0.1, 0.05 * sec_hits)
+
+        # Architecture / system design
+        arch_hits = sum(1 for w in ["architecture", "system design", "scalability", "throughput", "latency", "bottleneck", "trade-off", "tradeoff", "infrastructure", "orchestration"] if w in text_l)
+        score += min(0.1, 0.05 * arch_hits)
+
+        # Original keyword hits (kept for backward compat)
+        keyword_hits = sum(1 for w in ["analyze", "debug", "refactor", "design", "system", "algorithm"] if w in text_l)
+        score += min(0.15, 0.05 * keyword_hits)
+
+        # --- Attachment/context bonus (preserved) ---
+        score += 0.15 if envelope.attachments else 0
+        score += 0.15 if envelope.context_refs else 0
+
         return min(score, 1.0)
 
     def _score_determinism(self, envelope: TaskEnvelope, context: dict) -> float:
-        """Score how deterministic the task is (0-1)."""
+        """Score how deterministic the task is (0-1) using structural analysis."""
+        import re
+
         score = 0.0
-        if context.get("similar_runs_count", 0) > 2:
-            score += 0.4
-        if context.get("procedural_candidates"):
+        text = envelope.user_input
+        text_l = text.lower()
+
+        # --- Similar runs influence (progressive weighting) ---
+        similar_count = context.get("similar_runs_count", 0)
+        if similar_count >= 3:
+            score += 0.5
+        elif similar_count == 2:
             score += 0.3
-        text = envelope.user_input.lower()
-        if any(w in text for w in ["deploy", "build", "run", "test", "lint", "format"]):
+        elif similar_count == 1:
             score += 0.2
-        if any(w in text for w in ["create", "write", "generate"]):
+        # 0 runs adds nothing
+
+        # --- Procedural candidates ---
+        if context.get("procedural_candidates"):
+            score += 0.2
+
+        # --- Imperative verb detection (expanded) ---
+        high_determinism_verbs = ["deploy", "build", "run", "test", "lint", "format", "compile", "install", "migrate", "push", "pull", "merge", "rebase", "release", "publish"]
+        med_determinism_verbs = ["create", "write", "generate", "fix", "patch", "update", "configure", "setup", "set up", "init", "initialize", "scaffold", "rename", "move", "copy", "delete", "remove", "clean"]
+        low_determinism_verbs = ["debug", "investigate", "explore", "think", "consider", "evaluate"]
+
+        high_hits = sum(1 for w in high_determinism_verbs if w in text_l)
+        med_hits = sum(1 for w in med_determinism_verbs if w in text_l)
+        low_hits = sum(1 for w in low_determinism_verbs if w in text_l)
+
+        score += min(0.25, 0.12 * high_hits)
+        score += min(0.2, 0.08 * med_hits)
+        # Low-determinism verbs actually reduce score
+        score -= min(0.15, 0.08 * low_hits)
+
+        # --- Pattern matching: repetitive/procedural patterns ---
+        # Repeated sentence structures (e.g., "do X. do Y. do Z.")
+        sentences = re.split(r'[.!?]\s+', text)
+        if len(sentences) >= 3:
+            # Check if sentences start with similar patterns
+            starters = [s.strip().split()[0].lower() for s in sentences if s.strip().split()]
+            if len(starters) >= 3:
+                most_common_count = max(starters.count(w) for w in set(starters))
+                if most_common_count >= 3:
+                    score += 0.1
+
+        # --- File/URL pattern detection ---
+        file_paths = re.findall(r'(?:/[\w\.\-]+){2,}|[\w\.\-]+\.(?:py|js|ts|yaml|yml|json|toml|cfg|conf|md|txt|rs|go|java|cpp|c|h|sh|bash)', text)
+        if file_paths:
+            score += min(0.15, 0.05 * len(file_paths))
+
+        urls = re.findall(r'https?://\S+', text)
+        if urls:
+            score += min(0.1, 0.04 * len(urls))
+
+        # --- Command-like patterns ---
+        # Shell commands, code snippets
+        if re.search(r'(?:^|\n)\s*(?:\$|>|#)\s*\w', text):
             score += 0.1
-        return min(score, 1.0)
+        if "```" in text:
+            score += 0.05
+
+        return min(max(score, 0.0), 1.0)
