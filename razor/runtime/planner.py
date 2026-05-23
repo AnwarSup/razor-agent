@@ -22,6 +22,7 @@ class TaskEnvelope:
     budget: dict[str, Any] = field(default_factory=dict)
     risk_profile: str = "default"
     metadata: dict[str, Any] = field(default_factory=dict)
+    session_id: str | None = None
 
 
 @dataclass
@@ -85,6 +86,19 @@ class ExecutionPlanner:
                 estimated_cost_usd=0.01,
                 estimated_tokens=500,
             )
+
+        # Check for high-confidence file-based skills (Hermes-style SKILL.md)
+        file_skills = retrieval_context.get("file_skills", [])
+        for fs in file_skills:
+            if fs.get("score", 0.0) > 0.7:
+                return ExecutionPlan(
+                    mode="procedural",
+                    selected_model="none",
+                    selected_assets=[fs.get("name", "file-skill")],
+                    reasoning_summary=f"File-based skill match: {fs.get('name', 'unknown')} (score={fs.get('score', 0.0):.2f})",
+                    estimated_cost_usd=0.0,
+                    estimated_tokens=0,
+                )
 
         # Score complexity
         complexity = self._score_complexity(envelope)

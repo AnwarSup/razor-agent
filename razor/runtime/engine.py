@@ -16,6 +16,8 @@ from razor.security.shield import RazorShield
 from razor.observability.insight import RazorInsight
 from razor.policy.engine import PolicyEngine
 from razor.memory.procedural import SkillRegistry
+from razor.skills import SkillLoader
+from razor.delegation.manager import DelegationManager, SubAgentResult, SubAgentTask
 from razor.memory.episodic import EpisodicStore
 from razor.memory.crystallizer import SkillCrystallizer
 from razor.memory.delta import RazorDelta
@@ -35,6 +37,7 @@ from razor.plugins import RazorPluginManager
 from razor.memory.heal import RazorHeal
 from razor.memory.semantic import SemanticStore
 from razor.memory.index import RazorMemoryIndex
+from razor.session import SessionManager, SessionSearch
 from razor.eval import RazorEval
 
 
@@ -54,6 +57,11 @@ class ExecutionEngine:
                 if not self.provider_registry.get(p.name):
                     self.provider_registry.register(p)
         self.skill_registry = SkillRegistry()
+        self.skill_loader = SkillLoader()
+        try:
+            self.skill_loader.load_all()
+        except Exception:
+            pass  # Graceful: file-based skills are optional
         self.bench = RazorBench()
         self.router = SmartRouter(self.provider_registry, config=config, bench=self.bench)
         self.policy = PolicyEngine(config=config)
@@ -97,11 +105,38 @@ class ExecutionEngine:
         self.insight = RazorInsight(
             self.tracer, self.telemetry, bench=self.bench, cache=self.cache
         )
+        # --- Session management ---
+        self.session_manager = SessionManager(db_path="sessions.db")
+        self.session_search = SessionSearch(self.session_manager)
+        # --- Delegation / Subagent system ---
+        self.delegation_manager = DelegationManager(engine=self, max_concurrent=3, max_spawn_depth=1)
 
     def compose(self, envelope) -> "ComposeResult":
         """Decompose and execute a multi-step task."""
         composer = RazorCompose(self)
         return composer.run(envelope, parent_trace_id=envelope.trace_id)
+
+    def delegate(self, task: "SubAgentTask") -> "SubAgentResult":
+        """Delegate a single task to a subagent.
+
+        Args:
+            task: A :class:`SubAgentTask` describing the work to be done.
+
+        Returns:
+            A :class:`SubAgentResult` with the subagent's outcome.
+        """
+        return self.delegation_manager.delegate(task)
+
+    def delegate_batch(self, tasks: list) -> list:
+        """Delegate a batch of tasks to subagents in parallel.
+
+        Args:
+            tasks: A list of :class:`SubAgentTask` objects.
+
+        Returns:
+            A list of :class:`SubAgentResult` objects.
+        """
+        return self.delegation_manager.delegate_batch(tasks)
 
     def load_plugins(self, specs=None):
         """Load provider/tool plugins."""
@@ -125,6 +160,19 @@ class ExecutionEngine:
         start = time.perf_counter()
         self._current_tenant_id = envelope.metadata.get("tenant_id", "system")
         self._emit("intake", envelope.trace_id, envelope.task_id, status="ok")
+
+        # --- Session turn logging: user input ---
+        session_id = getattr(envelope, "session_id", None)
+        if session_id:
+            try:
+                self.session_manager.add_turn(
+                    session_id=session_id,
+                    role="user",
+                    content=envelope.user_input,
+                    metadata={"task_id": envelope.task_id},
+                )
+            except Exception:
+                pass  # session logging is best-effort
 
         # --- Retrieval ---
         retrieval = self._retrieve_context(envelope)
@@ -324,14 +372,52 @@ class ExecutionEngine:
             },
         })
 
+        # --- Session turn logging: assistant output ---
+        if session_id:
+            try:
+                self.session_manager.add_turn(
+                    session_id=session_id,
+                    role="assistant",
+                    content=result.summary or "",
+                    metadata={
+                        "task_id": envelope.task_id,
+                        "status": result.status,
+                        "mode": result.mode_used,
+                    },
+                    tokens_used=result.token_usage.get("input", 0)
+                    + result.token_usage.get("output", 0),
+                    cost_usd=result.cost_estimate_usd,
+                )
+            except Exception:
+                pass  # session logging is best-effort
+
         return result
 
     def _retrieve_context(self, envelope: TaskEnvelope) -> dict[str, Any]:
+        """Retrieve relevant context for the current task, including file-based skills."""
+        # File-based skill matching (Hermes-style SKILL.md files)
+        file_skills: list[dict[str, Any]] = []
+        try:
+            matches = self.skill_loader.find_matching(envelope.user_input, top_k=3)
+            for skill_def, score in matches:
+                file_skills.append({
+                    "name": skill_def.name,
+                    "description": skill_def.description,
+                    "triggers": skill_def.triggers,
+                    "tags": skill_def.tags,
+                    "category": skill_def.category,
+                    "content": skill_def.content,
+                    "score": score,
+                })
+        except Exception:
+            pass  # Graceful: file skills are supplemental
+
         return {
             "procedural_candidates": self.skill_registry.find_candidates(envelope.user_input),
             "similar_runs_count": len(self.episodic.find_similar(envelope.user_input, limit=5)),
             "semantic_notes": [hit.value for hit in self.search_memory(envelope.user_input, limit=3) if hit.source == "semantic"],
             "session_context": [hit.value for hit in self.search_memory(envelope.user_input, limit=3) if hit.source == "episodic"],
+            "file_skills": file_skills,
         }
 
     def _deduct_budget(self, cost: float) -> None:
