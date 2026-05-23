@@ -143,12 +143,13 @@ class ProceduralExecutor:
 class AgentRunner:
     """Cost-aware agentic execution with cheap-first escalation."""
 
-    def __init__(self, provider=None, tool_registry=None, razorcut: RazorCutEngine | None = None, sandbox: SubprocessRunner | None = None, razor_route=None):
+    def __init__(self, provider=None, tool_registry=None, razorcut: RazorCutEngine | None = None, sandbox: SubprocessRunner | None = None, razor_route=None, provider_registry=None):
         self.provider = provider
         self.tools = tool_registry
         self.razorcut = razorcut or RazorCutEngine()
         self.sandbox = sandbox or SubprocessRunner()
         self.razor_route = razor_route
+        self.provider_registry = provider_registry
 
     def run(self, envelope, plan, retrieval=None, route_info=None) -> ExecutionResult:
         retrieval = retrieval or {}
@@ -183,7 +184,7 @@ class AgentRunner:
                 break
             all_content.append(step_res.summary)
 
-            if "DONE" in step_res.summary or step == max_steps - 1:
+            if "DONE" in step_res.summary or step_res.status == "failed" or step == max_steps - 1:
                 final_status = step_res.status
                 break
 
@@ -348,20 +349,23 @@ class AgentRunner:
     def _build_raw_context(self, envelope, retrieval=None) -> str:
         retrieval = retrieval or {}
         parts = [
-            f"source={getattr(envelope, 'source', 'manual')}",
-            f"task_id={envelope.task_id}",
-            f"trace_id={envelope.trace_id}",
-            f"constraints={getattr(envelope, 'constraints', {})}",
-            f"budget={getattr(envelope, 'budget', {})}",
-            f"attachments={getattr(envelope, 'attachments', [])}",
-            f"context_refs={getattr(envelope, 'context_refs', [])}",
-            f"metadata={getattr(envelope, 'metadata', {})}",
+            "source=" + str(getattr(envelope, 'source', 'manual')),
+            "task_id=" + str(envelope.task_id),
+            "trace_id=" + str(envelope.trace_id),
+            "constraints=" + str(getattr(envelope, 'constraints', {})),
+            "budget=" + str(getattr(envelope, 'budget', {})),
+            "attachments=" + str(getattr(envelope, 'attachments', [])),
+            "context_refs=" + str(getattr(envelope, 'context_refs', [])),
+            "metadata=" + str(getattr(envelope, 'metadata', {})),
         ]
+        delta = retrieval.get("delta")
+        if delta:
+            parts.append("delta=" + str(delta))
         if retrieval.get("semantic_notes"):
-            parts.append(f"memory_notes={retrieval['semantic_notes']}")
+            parts.append("memory_notes=" + str(retrieval["semantic_notes"]))
         if retrieval.get("session_context"):
-            parts.append(f"session_history={retrieval['session_context']}")
-        parts.append(f"user_input={envelope.user_input}")
+            parts.append("session_history=" + str(retrieval["session_context"]))
+        parts.append("user_input=" + str(envelope.user_input))
         return "\n".join(parts)
 
     def _extract_content(self, response: Any) -> str:
@@ -369,3 +373,16 @@ class AgentRunner:
             return response["choices"][0]["message"]["content"]
         except Exception:
             return str(response) if response else ""
+
+    def _estimate_cost(self, provider_name: str, input_tokens: int, output_tokens: int) -> float:
+        """Estimate USD cost for a provider call."""
+        provider = None
+        if self.provider_registry:
+            provider = self.provider_registry.get(provider_name)
+        if not provider:
+            provider = self.provider
+        if not provider:
+            return 0.0
+        cost_per_1k = getattr(provider, "cost_per_1k_tokens_usd", 0.0)
+        total = input_tokens + output_tokens
+        return total / 1000 * cost_per_1k

@@ -92,6 +92,7 @@ class ExecutionEngine:
             razorcut=self.razor_cut,
             sandbox=self.sandbox,
             razor_route=self.razor_route,
+            provider_registry=self.provider_registry,
         )
         self.insight = RazorInsight(
             self.tracer, self.telemetry, bench=self.bench, cache=self.cache
@@ -204,6 +205,21 @@ class ExecutionEngine:
                     "cache", envelope.trace_id, envelope.task_id,
                     status="hit", score=result.saved_tokens_estimate,
                     provider=result.provider_used, model=result.model_used,
+                )
+            # Emit LLM success/failure telemetry
+            if result.status == "completed":
+                self._emit(
+                    "llm_success", envelope.trace_id, envelope.task_id,
+                    provider=result.provider_used, model=result.model_used,
+                    tokens_in=result.token_usage.get("input", 0),
+                    tokens_out=result.token_usage.get("output", 0),
+                    cost=result.cost_estimate_usd,
+                )
+            elif result.status == "failed":
+                self._emit(
+                    "llm_failure", envelope.trace_id, envelope.task_id,
+                    provider=result.provider_used, model=result.model_used,
+                    failure=result.failure, attempts_count=len(result.attempts),
                 )
 
         # Inject route metadata into result
@@ -321,15 +337,6 @@ class ExecutionEngine:
     def _deduct_budget(self, cost: float) -> None:
         if "cost_ceiling_usd" in self._budget_remaining and self._budget_remaining["cost_ceiling_usd"] is not None:
             self._budget_remaining["cost_ceiling_usd"] -= cost
-
-    def _estimate_cost(self, provider_name: str, envelope, plan) -> float:
-        """Estimate USD cost for a provider call based on input length."""
-        provider = self.provider_registry.get(provider_name)
-        if not provider:
-            return 0.0
-        input_tokens = len(str(envelope.user_input).split()) * 2  # rough estimate
-        cost_per_1k = getattr(provider, "cost_per_1k_tokens_usd", 0.0)
-        return input_tokens / 1000 * cost_per_1k
 
     def _reflect(self, envelope: TaskEnvelope, plan, result: ExecutionResult) -> None:
         # --- Heal trigger: procedural skill failure ---
