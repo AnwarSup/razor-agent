@@ -76,7 +76,15 @@ class MiMoProvider(BaseProvider):
         return True
 
     def is_available(self) -> bool:
-        return True if self._is_free else (bool(self._api_key) and _HTTPX_OK)
+        """Return true only when MiMo can make a real API call.
+
+        The old free-mode path reported itself as available without an API key
+        and then returned a hard-coded stub response. That leaked internal
+        prompts (for example RAZORCUT_INSTRUCTIONS) to Telegram users whenever
+        earlier fallback providers failed. A provider must never be considered
+        available unless it can produce a real model response.
+        """
+        return bool(self._api_key) and _HTTPX_OK
 
     def call(self, **kwargs: Any) -> Any:
         prompt = kwargs.get("prompt", "")
@@ -88,14 +96,8 @@ class MiMoProvider(BaseProvider):
             {"role": "user", "content": prompt},
         ]
 
-        # Fallback: if no API key and free mode, return stub response
         if not self._api_key and self._is_free:
-            return {
-                "choices": [{"message": {"content": f"MiMo free stub: {prompt[:80]}"}}],
-                "usage": {"input_tokens": 0, "output_tokens": 0},
-                "model": self._model,
-                "latency_ms": 0,
-            }
+            raise RuntimeError("MiMo free provider unavailable: missing MIMO_API_KEY")
 
         if not _HTTPX_OK:
             raise RuntimeError("MiMo: httpx not installed")
